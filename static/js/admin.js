@@ -213,7 +213,7 @@ function renderItemsEditables(items, mostrarCat){
       ? `<span class="tag ${movida?"movido":"neutro"}">${movida?"→ ":""}${esc(v.categoria || it.categoria)}</span>`
       : "";
     row.innerHTML=`
-      ${eligiendo ? `<input type="checkbox" class="sel" aria-label="Elegir ${esc(it.nombre)}">` : ""}
+      ${eligiendo ? `<input type="checkbox" class="sel" data-id="${it.id}"${ELEGIDOS.has(it.id) ? " checked" : ""} aria-label="Elegir ${esc(it.nombre)}">` : ""}
       <input class="n" value="${esc(v.nombre)}" aria-label="Nombre">
       <input class="p" type="number" min="0" value="${v.precio}" aria-label="Precio efectivo">
       <span class="meta">
@@ -257,7 +257,10 @@ function renderItemsEditables(items, mostrarCat){
       el.addEventListener("input", marcar); el.addEventListener("change", marcar);
     });
     // El de elegir no es un dato del ítem: no lo ensucia, solo refresca la barra.
-    if(eligiendo) row.querySelector(".sel").addEventListener("change", pintarSeleccion);
+    if(eligiendo) row.querySelector(".sel").addEventListener("change", ev => {
+      ev.target.checked ? ELEGIDOS.add(it.id) : ELEGIDOS.delete(it.id);
+      pintarSeleccion();
+    });
     // La barra mueve de categoría llamando acá: la fila sigue siendo la única que
     // sabe leerse y marcarse, así no hay dos lugares que escriban en CAMBIOS.
     row.mover = (destino) => {
@@ -304,18 +307,26 @@ function barraSeleccion(){
     <button type="button" class="b-tinta mover" disabled>Mover</button>`;
 
   const filas = () => [...$("#listaItems").querySelectorAll(".item-row")];
-  const marcar = (v) => { filas().forEach(r=>{ r.querySelector(".sel").checked=v; }); pintarSeleccion(); };
-  barra.querySelector(".todos").onclick   = () => marcar(true);
-  barra.querySelector(".ninguno").onclick = () => marcar(false);
+  barra.querySelector(".todos").onclick = () => {
+    filas().forEach(r => { const c = r.querySelector(".sel"); c.checked = true; ELEGIDOS.add(Number(c.dataset.id)); });
+    pintarSeleccion();
+  };
+  barra.querySelector(".ninguno").onclick = () => {
+    ELEGIDOS.clear();
+    filas().forEach(r => { r.querySelector(".sel").checked = false; });
+    pintarSeleccion();
+  };
 
   /* Con el chip diciendo a dónde van: mover veinte sin mirarlos antes se
      arregla de a uno. */
   barra.querySelector(".mover").onclick = () => {
     const destino = barra.querySelector(".cat-todos").value.trim();
     if(!destino){ toast("Escribí o elegí la categoría destino"); barra.querySelector(".cat-todos").focus(); return; }
-    const elegidas = filas().filter(r => r.querySelector(".sel").checked);
-    elegidas.forEach(r => r.mover(destino));
-    toast(`${elegidas.length} ${elegidas.length===1?"ítem":"ítems"} a "${destino}" · falta guardar`);
+    // Los de otras categorías no tienen fila dibujada: se mueven en CAMBIOS.
+    const enPantalla = new Map(filas().map(r => [Number(r.querySelector(".sel").dataset.id), r]));
+    ELEGIDOS.forEach(id => enPantalla.has(id) ? enPantalla.get(id).mover(destino) : moverSinFila(id, destino));
+    pintarBarra();
+    toast(`${ELEGIDOS.size} ${ELEGIDOS.size===1?"ítem":"ítems"} a "${destino}" · falta guardar`);
   };
   barra.querySelector(".cat-todos").addEventListener("keydown", e=>{
     if(e.key === "Enter") barra.querySelector(".mover").click();
@@ -323,19 +334,31 @@ function barraSeleccion(){
   return barra;
 }
 
-/* Cuántos hay elegidos y qué botones tienen sentido con eso. Lee del DOM en vez
-   de llevar una lista aparte: la lista se redibuja entera al cambiar de
-   categoría y una copia se queda hablando de filas que ya no existen. */
+/* Lo elegido en el modo edición, por id. Sobrevive a cambiar de categoría: se
+   eligen tres de Cortes, dos de Color y se mueven los cinco juntos. */
+const ELEGIDOS = new Set();
+
 function pintarSeleccion(){
   const barra=$("#listaItems").querySelector(".barra-sel");
   if(!barra) return;
   const filas=[...$("#listaItems").querySelectorAll(".item-row .sel")];
-  const n=filas.filter(c=>c.checked).length;
-  barra.querySelector(".cuantos").textContent =
-    n === 0 ? "Ninguno elegido" : `${n} de ${filas.length} elegido${n===1?"":"s"}`;
+  const aca=filas.filter(c=>c.checked).length, n=ELEGIDOS.size, afuera=n-aca;
+  barra.querySelector(".cuantos").textContent = n === 0 ? "Ninguno elegido"
+    : `${n} elegido${n===1?"":"s"}` + (afuera ? ` · ${afuera} de otra${afuera===1?"":"s"} categoría${afuera===1?"":"s"}` : "");
   barra.classList.toggle("hay", n > 0);
   ["ninguno","mover"].forEach(c => barra.querySelector("."+c).disabled = n === 0);
-  barra.querySelector(".todos").disabled = n === filas.length;
+  barra.querySelector(".todos").disabled = aca === filas.length;
+}
+
+// Mover un ítem elegido que no está en pantalla: se escribe directo el cambio pendiente.
+function moverSinFila(id, destino){
+  const it = ITEMS_ALL.find(i => i.id === id);
+  if(!it) return;
+  const base = CAMBIOS.get(id) || {nombre:it.nombre, precio:it.precio, duracion:it.duracion_min || 0};
+  const ahora = {nombre:base.nombre, precio:base.precio, categoria:destino, duracion:base.duracion};
+  const original = {nombre:it.nombre, precio:it.precio, categoria:it.categoria, duracion:it.duracion_min || 0};
+  if(JSON.stringify(ahora) === JSON.stringify(original)) CAMBIOS.delete(id);
+  else CAMBIOS.set(id, {...ahora, catOriginal:it.categoria, nombreViejo:it.nombre});
 }
 
 /* Lo tocado en el modo edición, de TODAS las categorías, hasta que se guarda.
@@ -370,6 +393,7 @@ async function guardarTodos(){
   }
   if(malos.length) toast("No se pudieron guardar: " + malos.join(", "));
   else toast(`${pendientes.length} ${pendientes.length===1?"ítem guardado":"ítems guardados"}`);
+  ELEGIDOS.clear();
   ITEMS_ALL = await (await authFetch("/api/items/all")).json();
   await cargarCats();          // redibuja con los precios de transferencia nuevos
 }
@@ -392,6 +416,7 @@ $("#btnEditarTodos").onclick=async()=>{
   if(modoEdicion && pendientes &&
      !await confirmar(`Hay ${pendientes} ${pendientes===1?"cambio":"cambios"} sin guardar.\n\n¿Salir igual y perderlos?`, { si: "Salir sin guardar", peligro: true })) return;
   CAMBIOS.clear();
+  ELEGIDOS.clear();
   modoEdicion=!modoEdicion;
   const b=$("#btnEditarTodos");
   b.textContent = modoEdicion ? "✓ Listo" : "Editar todos";
@@ -785,85 +810,87 @@ async function cargarEmpleados(){
     (await authFetch("/api/horarios")).json().catch(() => ({})),
   ]);
   HORARIOS = horarios || {};
-  const bajas = todos.filter(e => !e.activo).length;
-  const emps = VER_BAJAS ? todos : todos.filter(e => e.activo);
-  cont.innerHTML = "";
+  const activas = todos.filter(e => e.activo);
+  const bajas = todos.length - activas.length;
+  const emps = VER_BAJAS ? todos : activas;
 
-  // El corte de los sueldos: es uno solo para todo el local y se toca desde donde
-  // se configura, no desde la pantalla de una empleada, que hacía pensar que
-  // valía solo para ella.
-  const corte = document.createElement("div");
-  panelCorteSueldos(corte, () => cargarEmpleados());
-  cont.appendChild(corte);
+  pintarConfigEmpleados();
 
-  // Los dos números de la depilación, acá y no en su pantalla: son
-  // configuración del local, se tocan una vez cada varios meses y en "El día"
-  // eran una tarjeta más abajo de la cuenta que se mira todos los días.
-  const depi = document.createElement("div");
-  panelNumerosDepi(depi);
-  cont.appendChild(depi);
+  // El color es de la persona, en orden de nombre: el mismo en cada recarga.
+  // Más de cuatro no tienen uno propio.
+  const color = new Map([...activas].sort((a, b) => a.nombre.localeCompare(b.nombre, "es"))
+    .map((e, i) => [e.id, i < 4 ? `var(--serie-${i + 1})` : "var(--serie-otras)"]));
+  const tramosDe = (e, d) => (HORARIOS[String(e.id)] || [])
+    .filter(t => t.dia_semana === d).sort((a, b) => a.desde.localeCompare(b.desde));
+  // Un día en el que no trabaja nadie es el local cerrado: la columna entera se apaga.
+  const cerrado = d => activas.every(e => !tramosDe(e, d).length);
+  const hoy = (new Date(Date.now() - 3*3600*1000).getUTCDay() + 6) % 7;
 
-  emps.forEach(e => {
-    const fila = document.createElement("div");
-    fila.className = "emp-fila";
+  cont.innerHTML = activas.length || bajas ? `<div class="semana">
+      <div class="sem-cab"><span></span>${DIAS_SEM.map((d, i) =>
+        `<span class="${cerrado(i) ? "cerrado" : ""}${i === hoy ? " hoy" : ""}">${d.slice(0, 3)}</span>`).join("")}<span></span></div>
+      ${emps.map(e => `<div class="sem-fila${e.activo ? "" : " baja"}" data-emp="${e.id}"
+          style="--c:${e.activo ? color.get(e.id) : "var(--serie-otras)"}">
+        <button type="button" class="sem-quien" aria-expanded="false">
+          <span class="avatar">${escHtml((e.nombre[0] || "?").toUpperCase())}</span>
+          <span class="nom"><b>${escHtml(e.nombre)}</b><small>${escHtml(resumenHorario(e.id))}</small>
+            ${!e.activo ? `<span class="chip-emp gris">de baja</span>`
+              : !e.cobra_sueldo ? `<span class="chip-emp gris">no cobra sueldo</span>` : ""}</span>
+        </button>
+        ${DIAS_SEM.map((_, i) => {
+          const ts = tramosDe(e, i);
+          return `<span class="sem-dia${cerrado(i) ? " cerrado" : ""}${i === hoy ? " hoy" : ""}">${
+            ts.length ? ts.map(t => `<i>${hm(t.desde)}–${hm(t.hasta)}</i>`).join("") : `<em>—</em>`}</span>`;
+        }).join("")}
+        <span class="flecha">${icono("flecha")}</span>
+      </div>`).join("")}
+    </div>
+    ${bajas ? `<button class="b-out ver-bajas">${VER_BAJAS ? "Ocultar los dados de baja"
+      : `Ver ${bajas} ${bajas === 1 ? "dado" : "dados"} de baja`}</button>` : ""}`
+    : `<p class="muted">Todavía no hay nadie en la lista.</p>`;
 
-    const quien = document.createElement("span");
-    quien.className = "quien";
-    const nom = document.createElement("b");
-    nom.textContent = e.nombre;                      // lo escribe una persona
-    const meta = document.createElement("span");
-    meta.className = "meta";
-    meta.textContent = resumenHorario(e.id);
-    quien.append(nom, meta);
-
-    const marcas = document.createElement("span");
-    marcas.className = "marcas";
-    // Solo lo que se sale de lo normal. Una columna que dice lo mismo en todas
-    // las filas ocupa lugar sin decir nada.
-    if(!e.activo) marcas.appendChild(chip("de baja", "gris"));
-    if(e.activo && !e.cobra_sueldo) marcas.appendChild(chip("no cobra sueldo", "gris"));
-
-    const abrir = Object.assign(document.createElement("button"),
-                                {className:"b-out abrir", textContent:"Abrir"});
-    fila.append(quien, marcas, abrir);
-    cont.appendChild(fila);
-
-    abrir.onclick = () => {
-      const abierto = cont.querySelector(".panel-persona");
-      const eraEsta = abierto && abierto.dataset.emp === String(e.id);
-      cerrarPersona();
-      if(eraEsta) return;                            // el mismo botón lo cierra
-      fila.after(panelPersona(e));
-    };
+  // Tocar a alguien abre todo lo suyo debajo de su renglón.
+  cont.querySelectorAll(".sem-fila").forEach(fila => fila.onclick = ev => {
+    if(ev.target.closest(".panel-persona")) return;
+    const e = todos.find(x => String(x.id) === fila.dataset.emp);
+    const abierto = cont.querySelector(".panel-persona");
+    const eraEsta = abierto && abierto.dataset.emp === String(e.id);
+    cerrarPersona();
+    if(eraEsta) return;
+    fila.classList.add("abierta");
+    fila.querySelector(".sem-quien").setAttribute("aria-expanded", "true");
+    const pan = panelPersona(e);
+    pan.style.setProperty("--c", fila.style.getPropertyValue("--c"));
+    fila.after(pan);
   });
-
-  if(bajas){
-    const pie = document.createElement("button");
-    pie.className = "b-out";
-    pie.style.cssText = "margin-top:var(--sp-2); align-self:flex-start;";
-    pie.textContent = VER_BAJAS ? "Ocultar los dados de baja" : `Ver ${bajas} ${bajas===1?"dado":"dados"} de baja`;
-    pie.onclick = () => { VER_BAJAS = !VER_BAJAS; cargarEmpleados(); };
-    cont.appendChild(pie);
-  }
+  const ver = cont.querySelector(".ver-bajas");
+  if(ver) ver.onclick = () => { VER_BAJAS = !VER_BAJAS; cargarEmpleados(); };
 
   dibujarCrearEmpleado();
-  await cargarFusion();
   pintarBarraHorario(todos);
-  pintarGrillaHorarios(todos);
+}
+
+/* El corte de los sueldos y los números de la depilación: valen para todas, se
+   tocan cada varios meses y van arriba, de a dos. */
+function pintarConfigEmpleados(){
+  const caja = $("#configEmpleados");
+  if(!caja || caja.childElementCount) return;
+  caja.innerHTML = `<div class="emp-tile"><h3>Corte de los sueldos</h3><div class="corte"></div></div>
+    <div class="emp-tile depi"></div>`;
+  panelCorteSueldos(caja.querySelector(".corte"), () => cargarEmpleados());
+  panelNumerosDepi(caja.querySelector(".depi"));
 }
 
 /* Uno abierto por vez. Con dos personas desplegadas la lista deja de ser una
    lista y pasa a ser dos formularios a medio llenar. */
 function cerrarPersona(){
   document.querySelectorAll(".panel-persona").forEach(p => p.remove());
+  document.querySelectorAll(".sem-fila.abierta").forEach(f => {
+    f.classList.remove("abierta");
+    f.querySelector(".sem-quien").setAttribute("aria-expanded", "false");
+  });
 }
 
-function chip(texto, clase){
-  const c = document.createElement("span");
-  c.className = "chip-emp" + (clase ? " " + clase : "");
-  c.textContent = texto;
-  return c;
-}
 
 /* "Mar a sáb · 10 a 13 · 16 a 20", o el día suelto si no es un bloque seguido.
    Es lo que reemplaza al valor hora en el renglón: el horario se mira mucho más
@@ -1167,53 +1194,9 @@ function dibujarCrearEmpleado(){
   campo.addEventListener("keydown", ev => { if(ev.key === "Enter") caja.querySelector(".agregar").click(); });
 }
 
-/* La semana del local en una grilla: filas las empleadas, columnas los días.
-   Contesta quién abre el sábado, qué días no viene nadie y a qué hora hay una
-   sola persona. Se mira y no se edita —para eso están la barra de arriba y el
-   panel de cada una—: una celda que fuera formulario se toca sin querer. */
-function pintarGrillaHorarios(emps){
-  const caja = $("#grillaHorario");
-  if(!caja) return;
-  const activas = emps.filter(e => e.activo);
-  if(!activas.length){ caja.innerHTML = `<p class="muted">Todavía no hay nadie en la lista.</p>`; return; }
-
-  const tramosDe = (e, d) => (HORARIOS[String(e.id)] || [])
-    .filter(t => t.dia_semana === d)
-    .sort((a,b) => a.desde.localeCompare(b.desde));
-  // Un día en el que no trabaja nadie es el local cerrado, y se marca entero:
-  // es la lectura que más se busca cuando se mira la semana.
-  const cerrado = d => activas.every(e => !tramosDe(e, d).length);
-
-  caja.innerHTML = `<div class="tabla-horario"><table>
-    <thead><tr><th class="quien">Quién</th>${DIAS_SEM.map((d,i) =>
-      `<th${cerrado(i) ? ' class="cerrado"' : ""}>${d.slice(0,3)}</th>`).join("")}</tr></thead>
-    <tbody>${activas.map(e => `<tr data-emp="${e.id}">
-      <td class="quien">${escHtml(e.nombre)}</td>${DIAS_SEM.map((_, i) => {
-        const ts = tramosDe(e, i);
-        return `<td class="${ts.length ? "" : "libre"}${cerrado(i) ? " cerrado" : ""}">${
-          ts.length ? ts.map(t => `<span>${hm(t.desde)}–${hm(t.hasta)}</span>`).join("") : "—"}</td>`;
-      }).join("")}</tr>`).join("")}</tbody></table></div>`;
-
-  // Tocar una fila lleva a esa persona, que es donde se cambia su horario.
-  caja.querySelectorAll("tbody tr").forEach(tr => {
-    tr.onclick = () => {
-      const e = activas.find(x => String(x.id) === tr.dataset.emp);
-      const fila = [...document.querySelectorAll("#listaEmpleados .emp-fila")]
-        .find(f => f.querySelector("b").textContent === e.nombre);
-      if(!fila) return;
-      cerrarPersona();
-      fila.after(panelPersona(e));
-      const pan = fila.nextElementSibling;
-      pan.querySelector('.linea[data-tipo="horario"] button').click();
-      pan.scrollIntoView({behavior:"smooth", block:"center"});
-    };
-  });
-}
-
-/* Ponerle el mismo horario a varias de una: va arriba por lo mismo que el valor
-   hora general, que lo que alcanza a más gente va primero. Solo pisa los días
-   elegidos; la semana entera con un solo tramo le borraría a alguna el corte del
-   mediodía sin avisar. */
+/* Ponerle el mismo horario a varias de una. Solo pisa los días elegidos: la
+   semana entera con un solo tramo le borraría a alguna el corte del mediodía
+   sin avisar. */
 function pintarBarraHorario(emps){
   const caja = $("#barraHorario");
   if(!caja) return;
@@ -1290,40 +1273,13 @@ function pintarBarraHorario(emps){
 async function refrescarEmpleados(){ await cargarEmpleados(); }
 
 if($("#listaEmpleados")) cargarEmpleados();
-
-/* Unificar dos empleados en uno. Se elige a mano y no se adivina: juntar a dos
-   que no eran la misma le pasa el sueldo de una a la otra, y por eso el cartel
-   dice los dos nombres. Se listan también las dadas de baja, que una duplicada
-   muchas veces está justamente ahí. */
-async function cargarFusion(){
-  const caja = $("#fusionEmpleados");
-  if(!caja) return;
-  const emps = await (await authFetch("/api/empleados?todos=true")).json();
-  const opts = e => emps.map(x =>
-    `<option value="${x.id}"${x.id===e?" selected":""}>${esc(x.nombre)}${x.activo?"":" (de baja)"}</option>`).join("");
-  $("#fusOrigen").innerHTML  = opts(null);
-  $("#fusDestino").innerHTML = opts(emps.length > 1 ? emps[1].id : null);
-  caja.style.display = emps.length > 1 ? "" : "none";
-}
-
-if($("#btnFusion")) $("#btnFusion").onclick = async () => {
-  const origen = Number($("#fusOrigen").value), destino = Number($("#fusDestino").value);
-  if(!origen || !destino) return;
-  if(origen === destino){ toast("Elegí dos nombres distintos"); return; }
-  const nOrigen  = $("#fusOrigen").selectedOptions[0].textContent.trim();
-  const nDestino = $("#fusDestino").selectedOptions[0].textContent.trim();
-  if(!await confirmar(`Todo lo de "${nOrigen}" pasa a "${nDestino}" y "${nOrigen}" desaparece de la lista.\n\n`
-            + `Sus comprobantes y turnos van a decir "${nDestino}", y sus horas y sueldos también.\n\n`
-            + `Esto no se puede deshacer. ¿Seguimos?`, { si: "Unificar", peligro: true })) return;
-  const r = await authFetch("/api/empleados/fusionar", {method:"POST",
-    headers:{"Content-Type":"application/json"}, body:JSON.stringify({origen_id:origen, destino_id:destino})});
-  if(!r.ok){ toast((await r.json().catch(()=>({}))).detail || "No se pudo unificar"); return; }
-  const d = await r.json();
-  toast(`Quedó ${d.nombre}` + (d.renombrados ? ` · ${d.renombrados} anotaciones actualizadas` : ""));
-  await refrescarEmpleados();
+if($("#btnVarias")) $("#btnVarias").onclick = () => {
+  const b = $("#barraHorario");
+  b.hidden = !b.hidden;
+  $("#btnVarias").classList.toggle("on", !b.hidden);
 };
 
-["#listaItems","#listaUsuarios","#listaEmpleados"].forEach(sel=>{
+["#listaItems","#listaUsuarios"].forEach(sel=>{
   const cont = $(sel);
   if(!cont) return;
   // Se escucha el cambio de contenido en vez de llamar a acotar() desde cada
@@ -1340,5 +1296,4 @@ addEventListener("resize", ()=>document.querySelectorAll(".lista-scroll").forEac
 // recargar()). Acá quedan las dos que tienen carga propia.
 cargarCats();
 if(DUENO) cargarUsuarios();
-if(DUENO && $("#listaRegistro")) panelRegistro($("#listaRegistro"));
 

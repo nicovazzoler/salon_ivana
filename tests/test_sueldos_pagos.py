@@ -45,7 +45,8 @@ def como_ella(emp):
 
 
 def dias_abiertos(n=2):
-    """Los últimos `n` días vividos en los que el local abre, del más viejo al de hoy."""
+    """Los últimos `n` días vividos en que el local abre. Un domingo el último es el
+    sábado, y un adelanto de hoy cae después: esos tests pagan hasta hoy."""
     f, salida = main.hoy_argentina(), []
     while len(salida) < n:
         if f.weekday() not in main.DIAS_CERRADO: salida.append(f.isoformat())
@@ -156,7 +157,7 @@ def test_el_adelanto_sale_de_la_caja_y_se_descuenta(db, api):
     assert (eg.monto, eg.forma_pago, eg.privado) == (15000, "Efectivo", False)
     app.dependency_overrides[usuario_actual] = lambda: DUENO
     assert pendiente(api, e)["total"] == 50000 - 15000
-    assert pagar(api, hoy, {"empleado_id": e.id}).status_code == 200
+    assert pagar(api, main.hoy_argentina().isoformat(), {"empleado_id": e.id}).status_code == 200
     liq = db.query(models.Liquidacion).one()
     assert (liq.descuentos, liq.total) == (15000, 35000)
     assert db.query(models.MovimientoSueldo).one().liquidacion_id == liq.id
@@ -167,7 +168,7 @@ def test_si_los_adelantos_cubren_todo_no_se_paga(db, api):
     (hoy,) = dias_abiertos(1)
     horas(api, e, hoy, "10:00", "11:00")
     api.post("/api/sueldos/adelanto", json={"empleado_id": e.id, "monto": 20000})
-    r = pagar(api, hoy, {"empleado_id": e.id})
+    r = pagar(api, main.hoy_argentina().isoformat(), {"empleado_id": e.id})
     assert r.status_code == 400 and "cubren" in r.json()["detail"]
 
 
