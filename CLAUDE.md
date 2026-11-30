@@ -410,12 +410,14 @@ otro, con un ajuste por unidad que lleva la lista al precio que se dijo. Anular
 marca y pide motivo, como un cobro: la empleada lo de hoy, la dueña cualquiera
 que no se haya descontado todavía. Llevan `clave`, como los cobros.
 
-**Los días que el local no abre no se dibujan**: `DIAS_CERRADO` en
-`config_extra.py` (domingo y lunes, que el lunes es de depilación). Dos
-renglones fijos diciendo "no viniste" son ruido en la pantalla que se mira todos
-los días. Un día cerrado en el que pasó algo —el lunes de depilación con
-peluquería adentro, un trabajo cargado a mano— **aparece igual**: lo que no se
-agrega es el día en blanco, y esconder un día con plata adentro sería perderla.
+**Domingo y lunes, "Pelu cerrada"** (`DIAS_CERRADO` en `config_extra.py`). Los
+dos van juntos en un renglón con un botón por día —"Vine el domingo"— y abrir
+uno es cargarle las horas: queda abierto solo para ella y solo en Sueldos. **No
+está atado a la agenda**, que abre esos días para la depilación: un día cerrado
+propone su horario de siempre (`horario_de_siempre()`) y no el de la agenda. Y
+no pide horas: un trabajo hecho con la pelu cerrada se paga con su comisión sola
+y no frena el pago. Un día cerrado en el que pasó algo se dibuja como cualquier
+otro, que esconder un día con plata adentro sería perderla.
 
 **No hay valores generales: el valor hora es de cada empleada y la comisión de
 cada servicio.** Se manejan en Sueldos, en la solapa "Valores y comisiones", que
