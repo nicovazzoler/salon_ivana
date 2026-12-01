@@ -75,6 +75,7 @@
   .hoy-cab h3{ margin:0; font-size:var(--fs-xl); }
   .nota-hoy{ font-size:var(--fs-sm); color:var(--text-tenue); }
   .hoy-acc{ display:flex; justify-content:flex-end; gap:var(--sp-2); margin-top:var(--sp-3); }
+  .hoy-acc .hoy-falta{ margin-right:auto; }
   .cargado{ display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; font-size:var(--fs-md); }
   .cargado b{ font-family:var(--font-display); font-size:22px; color:var(--text-titulo); }
 
@@ -108,6 +109,8 @@
   .dia-fila:hover{ background:var(--bg-hover); color:var(--text); }
   .dia-fila.quieta:hover{ background:transparent; }
   .dia-fila.quieta .btn-chico{ grid-column:3 / span 2; justify-self:end; }
+  .falto{ color:var(--text-suave); font-weight:var(--fw-bold); }
+  .falta-d .dia-fila b{ color:var(--text-tenue); text-decoration:line-through; text-decoration-thickness:1px; }
   .dia-fila.quieta .vine{ grid-column:3 / span 2; justify-self:end; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:6px; }
   .cerrado-par .dia-fila b{ color:var(--text-tenue); font-weight:var(--fw-normal); }
   .dia-fila b{ color:var(--text-titulo); }
@@ -175,22 +178,7 @@
   .dia-acciones{ margin-top:var(--sp-2); }
   .resta{ color:var(--danger); }
 
-  /* ===== Pagar: hasta qué día, a quién y cuánto ===== */
-  .hasta{ display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:4px 0 var(--sp-4); }
-  .hasta > span{ font-weight:var(--fw-bold); color:var(--text-suave); font-size:var(--fs-base); }
-  .segmento{ display:inline-flex; border:1.5px solid var(--border); border-radius:12px; overflow:hidden; background:var(--bg-input); }
-  .segmento button{ border-radius:0; background:transparent; color:var(--text); padding:8px 16px;
-                    font-size:var(--fs-md); font-weight:var(--fw-bold); border:0; }
-  .segmento button + button, .segmento label{ border-left:1.5px solid var(--border); }
-  .segmento button:hover{ background:var(--bg-hover); color:var(--text-titulo); }
-  .segmento button.on, .segmento label.on{ background:var(--acento-bg); color:var(--text-marca);
-                                           box-shadow:inset 0 -3px 0 var(--acento-fuerte); }
-  .segmento small{ display:block; font-weight:var(--fw-normal); font-size:var(--fs-xs); color:var(--text-tenue); }
-  .segmento label{ display:flex; align-items:center; gap:6px; padding:0 10px; margin:0;
-                   font-weight:var(--fw-bold); font-size:var(--fs-md); color:var(--text);
-                   text-transform:none; letter-spacing:normal; }
-  .segmento input[type=date]{ border:0; background:transparent; padding:6px 0; width:auto; font-size:var(--fs-base); }
-
+  /* ===== Pagar: a quién y cuánto; el período se elige en el cartel ===== */
   .pagos{ border-top:1px solid var(--border-sutil); }
   .pcab, .prow{ display:grid; grid-template-columns:34px minmax(0,1.5fr) repeat(3, minmax(0,1.05fr)) minmax(0,1fr);
                 gap:8px; align-items:center; }
@@ -246,6 +234,15 @@
   .pago-emp .cab .plata{ margin-left:auto; font-family:var(--font-display); font-size:var(--fs-lg);
                          font-weight:var(--fw-bold); color:var(--text-titulo); }
   .pago-emp .fichas{ margin-top:8px; }
+  .periodo{ display:grid; grid-template-columns:1fr 1fr; gap:10px; padding-bottom:12px; border-bottom:1px solid var(--border-sutil); }
+  .periodo .campo{ margin-top:0; }
+  .periodo .fijo{ display:flex; align-items:center; min-height:42px; padding:8px 12px; border-radius:9px;
+                  background:var(--bg-sutil); color:var(--text-titulo); font-weight:var(--fw-bold); }
+  .pago-emp .avisos{ padding:6px 0 0; margin:0; }
+  .pago-emp.frenada{ margin:8px 0; padding:10px 12px; border-bottom:0; border-radius:10px; background:var(--rojo-bg); }
+  .pago-emp .arreglos{ display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
+  .pago-emp.fuera .cab small{ font-style:italic; }
+  .pago-emp.fuera .cab .btn-chico{ margin-left:auto; }
   .pago-emp .ficha{ flex:1 1 80px; padding:7px 8px; }
   .fichas{ display:flex; flex-wrap:wrap; gap:8px; }
   .ficha{ flex:1 1 120px; padding:10px 12px; border-radius:12px; background:var(--bg-tile); color:var(--text);

@@ -97,7 +97,7 @@ ORDEN = [
       "egreso2_id", "item_id", "nombre", "cantidad", "precio_lista", "liquidacion_id", "usuario",
       "clave", "anulado", "anulado_por", "anulado_motivo"], ["creado", "anulado_en"]),
     ("horas_trabajadas", models.HoraTrabajada,
-     ["id", "empleado_id", "fecha", "minutos", "desde", "hasta", "desde2", "hasta2",
+     ["id", "empleado_id", "fecha", "minutos", "desde", "hasta", "desde2", "hasta2", "falta",
       "liquidacion_id"], ["cargado"]),
 ]
 

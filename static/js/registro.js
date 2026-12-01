@@ -23,7 +23,7 @@ async function panelRegistro(cont, query){
       semanas: datos.semanas.map((_, i) => resto.reduce((a, e) => {
         for(const k in a) a[k] += e.semanas[i][k];
         return a;
-      }, { minutos: 0, trabajos: 0, minutos_trabajos: 0, comisiones: 0 })) });
+      }, { minutos: 0, faltas: 0, trabajos: 0, minutos_trabajos: 0, comisiones: 0 })) });
   }
   if(FILTRO_HT !== "todas" && !SERIES.some(s => s.nombre === FILTRO_HT)) FILTRO_HT = "todas";
   const pesos = n => "$" + (n || 0).toLocaleString("es-AR");
@@ -70,12 +70,13 @@ async function panelRegistro(cont, query){
   function pintar(){
     const series = FILTRO_HT === "todas" ? SERIES : SERIES.filter(s => s.nombre === FILTRO_HT);
     const suma = s => s.semanas.reduce((a, x) => ({ minutos: a.minutos + x.minutos, trabajos: a.trabajos + x.trabajos,
-      minutos_trabajos: a.minutos_trabajos + x.minutos_trabajos, comisiones: a.comisiones + x.comisiones }),
-      { minutos: 0, trabajos: 0, minutos_trabajos: 0, comisiones: 0 });
+      minutos_trabajos: a.minutos_trabajos + x.minutos_trabajos, comisiones: a.comisiones + x.comisiones,
+      faltas: a.faltas + (x.faltas || 0) }),
+      { minutos: 0, faltas: 0, trabajos: 0, minutos_trabajos: 0, comisiones: 0 });
     const filas = series.map(s => [s, suma(s)]);
     const total = filas.reduce((a, [, t]) => { for(const k in a) a[k] += t[k]; return a; },
-      { minutos: 0, trabajos: 0, minutos_trabajos: 0, comisiones: 0 });
-    const celdas = t => `<td>${horas(t.minutos)}</td><td>${t.trabajos}</td><td>${horas(t.minutos_trabajos)}</td><td>${pesos(t.comisiones)}</td>`;
+      { minutos: 0, faltas: 0, trabajos: 0, minutos_trabajos: 0, comisiones: 0 });
+    const celdas = t => `<td>${horas(t.minutos)}</td><td>${t.faltas || "—"}</td><td>${t.trabajos}</td><td>${horas(t.minutos_trabajos)}</td><td>${pesos(t.comisiones)}</td>`;
     cont.innerHTML = `
       <div class="ht-filtros">${["todas", ...SERIES.map(s => s.nombre)].map(nom =>
         `<button class="ht-chip${FILTRO_HT === nom ? " on" : ""}" data-n="${esc(nom)}">${nom === "todas" ? "Todas" : esc(nom)}</button>`).join("")}</div>
@@ -85,7 +86,7 @@ async function panelRegistro(cont, query){
         ${barras(series, "trabajos", "Trabajos con comisión", "por semana")}
       </div>
       <div class="tabla-scroll"><table class="ht-tabla">
-        <thead><tr><th>${datos.semanas.length === 1 ? "1 semana" : datos.semanas.length + " semanas"}</th><th>En el local</th><th>Trabajos</th><th>Tiempo en trabajos</th><th>Comisiones</th></tr></thead>
+        <thead><tr><th>${datos.semanas.length === 1 ? "1 semana" : datos.semanas.length + " semanas"}</th><th>En el local</th><th>Faltas</th><th>Trabajos</th><th>Tiempo en trabajos</th><th>Comisiones</th></tr></thead>
         <tbody>${filas.map(([s, t]) => `<tr><td><i style="background:${s.color}"></i><b>${esc(s.nombre)}</b></td>${celdas(t)}</tr>`).join("")}
         ${series.length > 1 ? `<tr class="tot"><td>Todas</td>${celdas(total)}</tr>` : ""}</tbody></table></div>`;
     cont.querySelectorAll(".ht-chip").forEach(b => b.onclick = () => { FILTRO_HT = b.dataset.n; pintar(); });

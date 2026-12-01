@@ -220,3 +220,14 @@ def test_el_producto_sale_del_stock_y_vuelve_al_anularlo(db, api):
     assert como_ella(e).delete(f"/api/sueldos/movimientos/{r.json()['id']}?motivo=Lo devolvió").status_code == 200
     db.expire_all()
     assert p.stock_actual == 5
+
+
+def test_a_una_se_le_paga_hasta_otro_dia(db, api):
+    e, it = carla(db), servicio(db)
+    ayer, hoy = dias_abiertos()
+    for f in (ayer, hoy):
+        horas(api, e, f, "10:00", "18:00"); trabajo(api, e, it, f)
+    r = pagar(api, hoy, {"empleado_id": e.id, "hasta": ayer})
+    assert r.status_code == 200, r.text
+    assert db.query(models.Liquidacion).one().hasta == ayer
+    assert [d["fecha"] for d in pendiente(api, e)["dias"] if d["minutos"]] == [hoy]
