@@ -169,6 +169,14 @@
   #reg table{ min-width:640px; }
   /* ===== Horas y trabajos: dos gráficos de barras apiladas y la tabla ===== */
   .ht-filtros{ display:flex; flex-wrap:wrap; gap:8px; margin:0 0 var(--sp-4); }
+  .ht-periodo{ display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between;
+               gap:8px 16px; margin:0 0 var(--sp-4); padding-bottom:var(--sp-4);
+               border-bottom:1px solid var(--border-sutil); }
+  .ht-periodo .ht-filtros{ margin:0; }
+  .ht-nav{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .ht-nav input[type=date]{ width:auto; }
+  .ht-nav .btn-mini{ min-width:36px; font-size:var(--fs-lg); line-height:1; }
+  .ht-rot{ min-width:11em; text-align:center; color:var(--text-titulo); font-weight:var(--fw-bold); }
   .ht-chip{ padding:7px 14px; border-radius:999px; background:var(--bg-tile); color:var(--text);
                       font-size:var(--fs-base); font-weight:var(--fw-bold); }
   .ht-chip:hover{ background:var(--bg-tile-hover); color:var(--text-titulo); }
@@ -277,7 +285,8 @@
 
   <!-- Cuánto estuvo cada una en el local y cuántos trabajos hizo, por semana. -->
   <div class="card" id="horasTrabajos">
-    <div class="card-head"><h2>Horas y trabajos</h2></div>
+    <div class="card-head"><div class="titulo"><h2>Horas y trabajos</h2>
+      <p>No depende del período de arriba.</p></div></div>
     <div id="listaHT"></div>
   </div>
 
@@ -331,7 +340,6 @@ function recargarTodo(){
   loadEvolucion(state);
   loadRanking(state);
   loadReg(state);
-  panelRegistro($("#listaHT"), qbase(state));
   // loadDeuda() NO va acá: la deuda es una foto de hoy, no depende del período
 }
 
@@ -655,6 +663,7 @@ async function descargarExcel(){
 $("#wkexcel").onclick = descargarExcel;
 
 recargarTodo();
+panelRegistro($("#listaHT"));
 loadDeuda();
 </script>
 </body></html>

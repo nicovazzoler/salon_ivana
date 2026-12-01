@@ -3030,20 +3030,24 @@ def registro_sueldos(dias: int = 30, desde: str | None = None, hasta: str | None
                      _ = Depends(solo_dueno), db: Session = Depends(get_db)):
     """Horas en el local y trabajos con comisión de cada una, por semana de sábado a viernes.
 
-    Las semanas que toca el período de Reportes, enteras y no más de 26. Lo pagado
-    sale de la foto y lo pendiente del resumen en vivo: es el mismo trabajo.
+    Cuenta solo los días entre `desde` y `hasta`, y nunca antes del arranque de los
+    sueldos; las semanas de las puntas van recortadas. Lo pagado sale de la foto y
+    lo pendiente del resumen en vivo: es el mismo trabajo.
     """
     hoy = hoy_argentina()
+    arranque = arranque_sueldos(db)
     try:
         f_fin = min(date.fromisoformat(hasta), hoy) if hasta else hoy
         f_ini = (date.fromisoformat(desde) if desde
                  else f_fin - timedelta(days=(dias - 1) if dias > 0 and not hasta else 7 * 26))
     except ValueError:
         raise HTTPException(400, "Fecha inválida")
+    if arranque: f_ini = max(f_ini, date.fromisoformat(arranque))
+    f_ini = max(min(f_ini, f_fin), f_fin - timedelta(days=7 * 53 - 1))
     fin = ciclo_de(f_fin)[1]
-    inicio = max(ciclo_de(min(f_ini, f_fin))[0], fin - timedelta(days=7 * 26 - 1))
+    inicio = ciclo_de(f_ini)[0]
     semanas = (fin - inicio).days // 7 + 1
-    lim = (inicio.isoformat(), fin.isoformat())
+    lim = (f_ini.isoformat(), f_fin.isoformat())
     cual = lambda f: (date.fromisoformat(f) - inicio).days // 7
     salida = []
     for emp in db.query(models.Empleado).order_by(models.Empleado.nombre):
@@ -3067,10 +3071,11 @@ def registro_sueldos(dias: int = 30, desde: str | None = None, hasta: str | None
             s["trabajos"] += 1; s["minutos_trabajos"] += mins; s["comisiones"] += com
         if emp.cobra_sueldo or any(s["minutos"] or s["trabajos"] or s["faltas"] for s in sem):
             salida.append({"id": emp.id, "nombre": emp.nombre, "semanas": sem})
-    return {"semanas": [{"desde": (inicio + timedelta(days=7 * i)).isoformat(),
-                         "hasta": (inicio + timedelta(days=7 * i + 6)).isoformat(),
+    return {"semanas": [{"desde": max(inicio + timedelta(days=7 * i), f_ini).isoformat(),
+                         "hasta": min(inicio + timedelta(days=7 * i + 6), f_fin).isoformat(),
                          "en_curso": inicio + timedelta(days=7 * i) <= hoy <= inicio + timedelta(days=7 * i + 6)}
                         for i in range(semanas)],
+            "desde": f_ini.isoformat(), "hasta": f_fin.isoformat(), "arranque": arranque,
             "empleadas": salida}
 
 class ArranqueIn(BaseModel):
