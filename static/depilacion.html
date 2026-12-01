@@ -654,7 +654,7 @@ async function mostrarSenas(avisar){
           <b>${fmt(valorSena(s))}</b>
           <span class="quienes">${esc(s.cliente || "—")}</span>
           <span class="det">${s.parcial ? `lo que queda de una de ${fmt(s.valor_total)}`
-            : (s.forma_pago || "") === "Efectivo"
+            : s.valor_total !== s.monto
             ? `entraron ${fmt(s.monto)} en efectivo` : esc(s.forma_pago || "")}</span>
           <span class="cuando">${esc(s.fecha || "")}</span>
           ${s.parcial ? "" : `<button class="b-del btn-mini borrar-sena" data-id="${s.id}"
