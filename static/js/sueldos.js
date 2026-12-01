@@ -1059,58 +1059,69 @@ function pintarTablaEmpleadas(){
   });
 }
 
-const enPct = i => i.es_comision && i.comision_pct ? String(i.comision_pct) : "sin";
+const conComision = i => i.es_comision && i.comision_pct;
 
+/* Solo los que pagan comisión. Lo demás del catálogo se suma con "Agregar a
+   comisiones", y uno al que se le saca la comisión sale de la lista. */
 function pintarTablaComisiones(){
   const cont = $("#tablaComisiones");
+  const lista = V_ITEMS.filter(conComision);
   const q = sinAcentos(FILTRO_C.q);
-  const cats = [...new Set(V_ITEMS.map(i => i.categoria))].sort((a, b) => a.localeCompare(b, "es"));
-  const pcts = [...new Set(V_ITEMS.map(enPct))].sort((a, b) => a === "sin" ? 1 : b === "sin" ? -1 : b - a);
-  const vistos = V_ITEMS.filter(i => (!q || sinAcentos(i.nombre).includes(q))
-      && (!FILTRO_C.cat || i.categoria === FILTRO_C.cat) && (!FILTRO_C.pct || enPct(i) === FILTRO_C.pct))
+  const cats = [...new Set(lista.map(i => i.categoria))].sort((a, b) => a.localeCompare(b, "es"));
+  const pcts = [...new Set(lista.map(i => i.comision_pct))].sort((a, b) => b - a);
+  if(FILTRO_C.cat && !cats.includes(FILTRO_C.cat)) FILTRO_C.cat = "";
+  if(FILTRO_C.pct && !pcts.includes(Number(FILTRO_C.pct))) FILTRO_C.pct = "";
+  const vistos = lista.filter(i => (!q || sinAcentos(i.nombre).includes(q))
+      && (!FILTRO_C.cat || i.categoria === FILTRO_C.cat) && (!FILTRO_C.pct || String(i.comision_pct) === FILTRO_C.pct))
     .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
   // Lo elegido no depende del filtro: se eligen de una categoría, se pasa a otra
   // y se siguen sumando. El % se aplica a todos, se vean o no.
-  const elegidos = V_ITEMS.filter(i => ELEGIDOS.has(i.id));
+  ELEGIDOS = new Set([...ELEGIDOS].filter(id => lista.some(i => i.id === id)));
+  const elegidos = lista.filter(i => ELEGIDOS.has(i.id));
   const ocultos = elegidos.length - vistos.filter(i => ELEGIDOS.has(i.id)).length;
   const chip = (g, v, t) => `<button class="chip${FILTRO_C[g] === v ? " on" : ""}" data-g="${g}" data-v="${esc(v)}">${esc(t)}</button>`;
   cont.innerHTML = `
-    <input id="buscaServ" class="buscador" placeholder="Buscar servicio…" value="${esc(FILTRO_C.q)}">
-    <div class="filtros-c">
+    <div class="com-cab"><input id="buscaServ" class="buscador" placeholder="Buscar servicio…" value="${esc(FILTRO_C.q)}">
+      <button class="b-out" id="agregarCom">+ Agregar a comisiones</button></div>
+    ${lista.length ? `<div class="filtros-c">
       ${chip("cat", "", "Todas")}${cats.map(c => chip("cat", c, c)).join("")}
       <span class="sep"></span>
-      ${chip("pct", "", "Cualquier %")}${pcts.map(v => chip("pct", v, v === "sin" ? "Sin comisión" : v + "%")).join("")}
-    </div>
+      ${chip("pct", "", "Todas")}${pcts.map(v => chip("pct", String(v), v + "%")).join("")}
+    </div>` : ""}
     ${elegidos.length ? `<div class="barra-c"><b>${elegidos.length} ${elegidos.length === 1 ? "elegido" : "elegidos"}${
       ocultos ? `<span class="det"> · ${ocultos} con otro filtro</span>` : ""}</b>
       <span>Poner</span><input id="pctVarios" inputmode="numeric" placeholder="%" aria-label="Comisión para los elegidos">
       <button class="b-out" id="aplicarVarios">Aplicar</button>
       <button class="b-out" id="sacarVarios">Sin comisión</button>
       <button class="lapiz" id="soltarVarios" aria-label="Soltar los elegidos">${icono("cruz")}</button></div>` : ""}
-    <div class="tabla-scroll"><table class="tabla-v">
+    ${lista.length ? `<div class="tabla-scroll"><table class="tabla-v">
       <thead><tr><th class="c"><input type="checkbox" id="todosServ" aria-label="Elegir los que se ven"${
         vistos.length && vistos.every(i => ELEGIDOS.has(i.id)) ? " checked" : ""}></th>
         <th>Servicio</th><th class="n">Precio</th><th class="n">Comisión</th></tr></thead>
       <tbody>${vistos.map(i => `<tr${ELEGIDOS.has(i.id) ? ' class="elegido"' : ""}>
         <td class="c"><input type="checkbox" class="elige" data-id="${i.id}"${ELEGIDOS.has(i.id) ? " checked" : ""} aria-label="Elegir ${esc(i.nombre)}"></td>
-        <td><b>${esc(i.nombre)}</b><span class="det">${esc(i.categoria)}</span></td>
+        <td><b>${esc(i.nombre)}</b><span class="det">${esc(i.categoria)}${i.es_producto ? " · producto" : ""}</span></td>
         <td class="n">${fmt(i.precio)}</td>
-        <td class="n"><span class="valor-ed">${enPct(i) === "sin" ? `<span class="det">Sin comisión</span>` : `<b class="v">${i.comision_pct}%</b>`}<button
+        <td class="n"><span class="valor-ed"><b class="v">${i.comision_pct}%</b><button
           class="lapiz" data-pct="${i.id}" aria-label="Cambiar la comisión de ${esc(i.nombre)}">${icono("lapiz")}</button></span></td></tr>`).join("")
-        || `<tr><td colspan="4" class="det">Ningún servicio con ese filtro.</td></tr>`}</tbody></table></div>`;
+        || `<tr><td colspan="4" class="det">Ninguno con ese filtro.</td></tr>`}</tbody></table></div>`
+      : `<div class="vacio"><b>Ningún servicio paga comisión todavía</b>Se suman con "Agregar a comisiones".</div>`}`;
 
   const busca = $("#buscaServ");
   busca.oninput = () => { FILTRO_C.q = busca.value; pintarTablaComisiones();
     const b = $("#buscaServ"); b.focus(); b.setSelectionRange(b.value.length, b.value.length); };
+  $("#agregarCom").onclick = () => cartelAgregarComision();
   cont.querySelectorAll(".filtros-c .chip").forEach(c => c.onclick = () => { FILTRO_C[c.dataset.g] = c.dataset.v; pintarTablaComisiones(); });
   cont.querySelectorAll(".elige").forEach(c => c.onchange = () => {
     c.checked ? ELEGIDOS.add(Number(c.dataset.id)) : ELEGIDOS.delete(Number(c.dataset.id)); pintarTablaComisiones(); });
-  $("#todosServ").onchange = ev => { vistos.forEach(i => ev.target.checked ? ELEGIDOS.add(i.id) : ELEGIDOS.delete(i.id)); pintarTablaComisiones(); };
+  const todos = $("#todosServ");
+  if(todos) todos.onchange = ev => { vistos.forEach(i => ev.target.checked ? ELEGIDOS.add(i.id) : ELEGIDOS.delete(i.id)); pintarTablaComisiones(); };
   cont.querySelectorAll("[data-pct]").forEach(b => b.onclick = () => {
     const it = V_ITEMS.find(x => String(x.id) === b.dataset.pct);
-    editarEnLugar(b, it.es_comision ? it.comision_pct : null, "%", async v => {
+    editarEnLugar(b, it.comision_pct, "%", async v => {
       if(v > 100) return "La comisión es de 1 a 100%";
-      if(await cambiarComision([it.id], v || null)) toast(`${it.nombre}: ${v ? v + "%" : "sin comisión"}`);
+      if(await cambiarComision([it.id], v || null))
+        toast(v ? `${it.nombre}: ${v}%` : `${it.nombre} ya no paga comisión: salió de la lista`);
     });
   });
   const aplicar = $("#aplicarVarios");
@@ -1124,12 +1135,98 @@ function pintarTablaComisiones(){
     $("#pctVarios").onkeydown = ev => { if(ev.key === "Enter") aplicar.click(); };
     $("#sacarVarios").onclick = async () => {
       const ids = elegidos.map(i => i.id);
-      if(!await confirmar(`${ids.length} servicios dejan de pagar comisión.\n\nLo que falta pagar se recalcula; lo ya pagado no cambia.`,
+      if(!await confirmar(`${ids.length} servicios dejan de pagar comisión y salen de la lista.\n\nLo que falta pagar se recalcula; lo ya pagado no cambia.`,
           { si: "Sacarles la comisión", peligro: true })) return;
       if(await cambiarComision(ids, null)){ ELEGIDOS = new Set(); toast(`${ids.length} servicios sin comisión`); pintarValores(); }
     };
     $("#soltarVarios").onclick = () => { ELEGIDOS = new Set(); pintarTablaComisiones(); };
   }
+}
+
+/* Sumar a comisiones algo del catálogo que hoy no paga, servicio o producto. Si
+   no está, se crea ahí mismo: queda en el catálogo de Facturar como si se
+   hubiera cargado en Admin, y una categoría nueva nace con él. */
+function cartelAgregarComision(){
+  const fuera = V_ITEMS.filter(i => !conComision(i)).sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+  const cats = [...new Set(V_ITEMS.map(i => i.categoria))].sort((a, b) => a.localeCompare(b, "es"));
+  let elegido = null, creando = false;
+  cartelForm({ titulo: "Agregar a comisiones", clase: "ancho", si: "Agregar",
+    cuerpo: `<div id="agrZona"></div>`,
+    alAbrir: (f, si) => {
+      const zona = f.querySelector("#agrZona");
+      const dibujar = () => {
+        if(creando){
+          zona.innerHTML = `<div class="campo"><label for="nNom">Nombre</label><input id="nNom" value="${esc(creando.nombre)}"></div>
+            <div class="dos-campos">
+              <div class="campo"><label for="nPrecio">Precio en efectivo</label><input id="nPrecio" inputmode="numeric" placeholder="$0"></div>
+              <div class="campo"><label for="nCat">Categoría</label><input id="nCat" placeholder="existente o nueva"></div>
+              <div class="campo"><label for="nDur">Duración (min)</label><input id="nDur" type="number" min="0" max="720" step="5" inputmode="numeric" placeholder="Ej: 45"></div>
+              <div class="campo"><label for="nPct">Comisión</label><input id="nPct" inputmode="numeric" placeholder="%"></div>
+            </div>
+            <label class="marca-prod"><input type="checkbox" id="nProd"> Es producto (descuenta stock al venderlo)</label>
+            <p class="ver-mas"><button type="button" class="b-out btn-chico" id="nVolver">Volver a la lista</button></p>`;
+          sugerirEn(zona.querySelector("#nCat"), () => cats);
+          const precio = zona.querySelector("#nPrecio");
+          precio.oninput = () => { const n = pesos(precio.value); precio.value = n ? fmt(n) : ""; };
+          zona.querySelector("#nVolver").onclick = () => { creando = false; dibujar(); };
+          si.disabled = false; si.textContent = "Crear y agregar";
+          setTimeout(() => zona.querySelector("#nPrecio").focus(), 30);
+          return;
+        }
+        if(elegido){
+          zona.innerHTML = `<div class="prod-elegido"><span><b>${esc(elegido.nombre)}</b><span class="tenue"> · ${esc(elegido.categoria)} · ${fmt(elegido.precio)}</span></span>
+              <button type="button" id="aOtro">Cambiar</button></div>
+            <div class="campo"><label for="aPct">Comisión</label><input id="aPct" inputmode="numeric" placeholder="%"></div>`;
+          zona.querySelector("#aOtro").onclick = () => { elegido = null; dibujar(); };
+          const pct = zona.querySelector("#aPct");
+          pct.onkeydown = ev => { if(ev.key === "Enter") si.click(); };
+          si.disabled = false; si.textContent = "Agregar";
+          setTimeout(() => pct.focus(), 30);
+          return;
+        }
+        zona.innerHTML = `<input id="aBusca" placeholder="Buscar en el catálogo">
+          <div class="prod-lista" id="aLista"></div>
+          <button type="button" class="prod crear" id="aCrear"></button>`;
+        const busca = zona.querySelector("#aBusca"), cajaLista = zona.querySelector("#aLista");
+        const filtrar = () => {
+          const t = busca.value.trim(), q = sinAcentos(t);
+          const hay = fuera.filter(i => !q || sinAcentos(i.nombre).includes(q) || sinAcentos(i.categoria).includes(q)).slice(0, 60);
+          cajaLista.innerHTML = hay.map(i => `<button type="button" class="prod" data-id="${i.id}">
+              <span><b>${esc(i.nombre)}</b><span class="det"> · ${esc(i.categoria)}${i.es_producto ? " · producto" : ""}</span></span>
+              <span class="plata">${fmt(i.precio)}</span></button>`).join("")
+            || `<div class="vacio-chico">No está en el catálogo.</div>`;
+          zona.querySelector("#aCrear").innerHTML = `<span><b>+ Crear ${t ? `"${esc(t)}"` : "uno nuevo"} en el catálogo</b></span><span></span>`;
+          cajaLista.querySelectorAll(".prod[data-id]").forEach(b => b.onclick = () => {
+            elegido = fuera.find(i => String(i.id) === b.dataset.id); dibujar();
+          });
+          zona.querySelector("#aCrear").onclick = () => { creando = { nombre: t }; dibujar(); };
+        };
+        busca.oninput = filtrar;
+        filtrar();
+        si.disabled = true; si.textContent = "Elegí uno";
+        setTimeout(() => busca.focus(), 30);
+      };
+      dibujar();
+    },
+    alSi: async f => {
+      const pct = parseInt((f.querySelector(creando ? "#nPct" : "#aPct") || {}).value, 10);
+      if(!(pct > 0 && pct <= 100)){ toast("Poné una comisión de 1 a 100%"); return false; }
+      if(elegido && !creando){
+        if(!await cambiarComision([elegido.id], pct)) return false;
+        toast(`${elegido.nombre}: ${pct}%`);
+      } else {
+        const nombre = f.querySelector("#nNom").value.trim(), categoria = f.querySelector("#nCat").value.trim();
+        const precio = pesos(f.querySelector("#nPrecio").value);
+        if(!nombre || !categoria || !precio){ toast("Faltan el nombre, el precio o la categoría"); return false; }
+        const r = await authFetch("/api/items", {method: "POST", headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({nombre, categoria, precio, es_producto: f.querySelector("#nProd").checked,
+                                es_comision: true, comision_pct: pct,
+                                duracion_min: parseInt(f.querySelector("#nDur").value, 10) || 0})});
+        if(!r.ok){ toast((await r.json().catch(() => ({}))).detail || "No se pudo crear"); return false; }
+        toast(`${nombre} creado en ${categoria}, al ${pct}%`);
+      }
+      await pintarValores();
+    }});
 }
 
 /* El casillero se abre en el lugar del valor, con Guardar y la cruz. `guardar`

@@ -375,7 +375,14 @@
                     font-size:var(--fs-sm); font-weight:var(--fw-bold); }
   .filtros-c .chip:hover{ background:var(--bg-tile-hover); color:var(--text-titulo); }
   .filtros-c .chip.on{ background:var(--bg-elegido); color:var(--text-marca); box-shadow:inset 0 0 0 1.5px var(--border-marca); }
-  #buscaServ{ width:100%; }
+  .com-cab{ display:flex; gap:var(--sp-2); align-items:center; }
+  .com-cab #buscaServ{ flex:1; min-width:0; }
+  .com-cab #agregarCom{ white-space:nowrap; }
+  .marca-prod{ display:flex; align-items:center; gap:8px; margin:var(--sp-3) 0 0; font-size:var(--fs-base);
+               font-weight:var(--fw-normal); text-transform:none; letter-spacing:normal; color:var(--text-suave); }
+  .dlg .marca-prod input{ width:20px; height:20px; margin:0; flex:none; accent-color:var(--bronce-500); }
+  .prod.crear{ border-bottom:0; }
+  .prod.crear b{ color:var(--text-marca); }
   .barra-c{ display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:10px 12px; margin-bottom:10px;
             border-radius:12px; background:var(--bg-elevado); box-shadow:var(--sombra-elevada);
             position:sticky; top:calc(var(--alto-header, 0px) + 8px); z-index:5; }
