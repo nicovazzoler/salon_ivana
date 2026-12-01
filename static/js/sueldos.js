@@ -170,7 +170,7 @@ function filaPago(f){
   return `<div class="pfila${abierto ? " abierta" : ""}"><div class="prow${f.hay ? "" : " apagada"}">
       <input type="checkbox" data-id="${e.id}" aria-label="Pagarle a ${esc(e.nombre)}"${f.marcada ? " checked" : ""}${f.hay ? "" : " disabled"}>
       <span><button class="quien" data-id="${e.id}" aria-expanded="${abierto}">${esc(e.nombre)}${icono("flecha")}</button>
-        <span class="desde">${r.desde ? `${diaCorto(r.desde).toLowerCase()} a hoy · ` : ""}${
+        <span class="desde">${r.inicio > r.hasta ? "pagado hasta hoy" : diaCorto(r.inicio).toLowerCase() + " a hoy"} · ${
           hhmm(r.minutos_total)} en el local</span></span>
       <span class="n"><span class="rot-movil">Comisiones <small>${plural(r.trabajos, "trabajo", "trabajos")}</small></span>${fmt(r.total_comisiones)}<small class="esc">${plural(r.trabajos, "trabajo", "trabajos")} · ${hhmm(r.minutos_comision)}</small></span>
       <span class="n"><span class="rot-movil">Horas <small>${hhmm(r.minutos_pagados)}</small></span>${fmt(r.total_horas)}<small class="esc">${hhmm(r.minutos_pagados)}</small></span>
@@ -197,11 +197,11 @@ function cartelPagar(emps){
   let hasta = hoy, res = {}, listas = [];
   const propio = {};          // {hasta} o {fuera}, de a una
   const formas = {};          // la forma elegida de cada una sobrevive a redibujar
-  const desdes = [...new Set(emps.map(e => RES[e.id].desde).filter(Boolean))].sort();
+  const desdes = [...new Set(emps.map(e => RES[e.id].inicio))].sort();
   cartelForm({ titulo: "Pagar sueldos", si: "Pagar", clase: "pagar",
     cuerpo: `<div class="periodo">
         <div class="campo"><label>Desde</label><div class="fijo">${desdes.length === 1
-          ? `${diaDe(desdes[0])} ${dm(desdes[0])}` : "Su último pago"}</div></div>
+          ? `${diaDe(desdes[0])} ${dm(desdes[0])}` : "El de cada una, abajo"}</div></div>
         <div class="campo"><label for="pHasta">Hasta</label><input type="date" id="pHasta" value="${hoy}" max="${hoy}"></div>
       </div>
       <div id="pFilas"></div>
@@ -228,7 +228,7 @@ function cartelPagar(emps){
           if(p.fuera) return `<div class="pago-emp fuera"><div class="cab"><b>${nombre}</b><small>queda para otro pago</small>
             <button type="button" class="b-out btn-chico vuelve" data-id="${e.id}">Volver a sumarla</button></div></div>`;
           const r = res[e.id], est = estadoDe(r);
-          const periodo = r.desde ? `${diaCorto(r.desde).toLowerCase()} a ${diaCorto(r.hasta).toLowerCase()}` : "";
+          const periodo = r.inicio > r.hasta ? "" : `${diaCorto(r.inicio).toLowerCase()} a ${diaCorto(r.hasta).toLowerCase()}`;
           if(est.frena.length){
             frenadas++;
             const anterior = sumarDias(r.hasta, -1);
@@ -338,7 +338,7 @@ function pintarEmpleada(){
   const conAlgo = dias.some(d => d.minutos || d.trabajos.length);
   $("#totales").innerHTML = `<div class="cuenta">
     <div class="grande"><span class="lbl">Te toca cobrar</span><span class="val">${fmt(Math.max(D.total, 0))}</span>
-      ${D.desde ? `<span class="desde">desde el ${diaLargo(D.desde)}</span>` : ""}</div>
+      <span class="desde">${D.inicio > D.hasta ? "pagado hasta hoy" : "desde el " + diaLargo(D.inicio)}</span></div>
     <div class="renglones">
       <div class="r"><span>Comisiones <small>${plural(D.trabajos, "trabajo", "trabajos")} · ${hhmm(D.minutos_comision)}</small></span><span>${fmt(D.total_comisiones)}</span></div>
       <div class="r"><span>Horas <small>${hhmm(D.minutos_pagados)}${D.valor_hora ? ` a ${fmt(D.valor_hora)}` : ""}</small></span><span>${fmt(D.total_horas)}</span></div>

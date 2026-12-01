@@ -2132,6 +2132,9 @@ def resumen_pendiente(db, empleado, hasta: date | None = None) -> dict:
         "empleado": {"id": empleado.id, "nombre": empleado.nombre},
         "valor_hora": vh,
         "desde": min(con_algo) if con_algo else None,
+        # Desde cuándo corre lo que se le debe: el día después del último pago,
+        # o antes si se cargó algo tarde. Con nada pendiente también se dice.
+        "inicio": min([max(relleno.isoformat(), arranque or "")] + con_algo),
         "hasta": tope,
         "dias": lista,
         "movimientos": movs,

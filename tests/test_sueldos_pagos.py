@@ -231,3 +231,18 @@ def test_a_una_se_le_paga_hasta_otro_dia(db, api):
     assert r.status_code == 200, r.text
     assert db.query(models.Liquidacion).one().hasta == ayer
     assert [d["fecha"] for d in pendiente(api, e)["dias"] if d["minutos"]] == [hoy]
+
+
+def test_el_periodo_dice_desde_cuando_corre(db, api):
+    e, it = carla(db), servicio(db)
+    ayer, hoy = dias_abiertos()
+    for f in (ayer, hoy):
+        horas(api, e, f, "10:00", "18:00"); trabajo(api, e, it, f)
+    assert pendiente(api, e)["inicio"] <= ayer
+    assert pagar(api, ayer, {"empleado_id": e.id}).status_code == 200
+    # El día después del pago, aunque en el medio haya días cerrados sin nada.
+    siguiente = (main.date.fromisoformat(ayer) + timedelta(days=1)).isoformat()
+    assert pendiente(api, e)["inicio"] == siguiente
+    assert pagar(api, hoy, {"empleado_id": e.id}).status_code == 200
+    r = pendiente(api, e)
+    assert r["inicio"] > r["hasta"]          # al día: la pantalla dice "pagado hasta hoy"
