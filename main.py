@@ -4701,10 +4701,14 @@ def senas_libres(db, cliente_id: int, negocio: str):
     señó dos turnos, las dos son plata suya y elegir cuál no tiene sentido."""
     return (db.query(models.Sena)
               .filter(models.Sena.cliente_id == cliente_id,
-                      models.Sena.negocio == negocio,
+                      _negocio_sena() == negocio,
                       models.Sena.comprobante_id.is_(None),
                       _no_privado(models.Sena.anulada))
               .order_by(models.Sena.fecha).all())
+
+def _negocio_sena():
+    # Un backup viejo restaurado la trae en NULL hasta el próximo migrar(): es de depilación.
+    return func.coalesce(models.Sena.negocio, "depi")
 
 def negocio_de(comp) -> str:
     return "depi" if comp.depilacion else "pelu"
@@ -4733,7 +4737,7 @@ def listar_senas(cliente_id: int | None = None, solo_libres: bool = False, de: s
     q = db.query(models.Sena, models.Cliente.nombre).join(
         models.Cliente, models.Cliente.id == models.Sena.cliente_id)
     if cliente_id: q = q.filter(models.Sena.cliente_id == cliente_id)
-    if de: q = q.filter(models.Sena.negocio == de)
+    if de: q = q.filter(_negocio_sena() == de)
     if solo_libres:
         q = q.filter(models.Sena.comprobante_id.is_(None), _no_privado(models.Sena.anulada))
     filas = q.order_by(models.Sena.fecha.desc()).limit(300).all()
