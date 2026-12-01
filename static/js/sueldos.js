@@ -182,7 +182,7 @@ function filaPago(f){
     ${f.frena.length || f.avisa.length ? `<div class="avisos">${f.frena.map(t => `<span class="aviso frena">${esc(t)}</span>`).join("")}${
       f.avisa.map(t => `<span class="aviso">${esc(t)}</span>`).join("")}</div>` : ""}
     ${abierto ? `<div class="pdetalle">
-      ${[...r.dias].reverse().map(d => dibujarDia(d, r)).join("") || `<div class="vacio-chico">No hay días sin cobrar.</div>`}
+      ${dibujarDias([...r.dias].reverse(), r) || `<div class="vacio-chico">No hay días sin cobrar.</div>`}
       ${r.movimientos.length ? `<div class="sub-movs">${movsHTML(r)}</div>` : ""}
       <div class="acc-emp">
         <button class="b-out btn-chico dar-adelanto" data-emp="${e.id}">+ Adelanto</button>
@@ -297,7 +297,7 @@ function pintarEmpleada(){
       <button class="accion dar-producto" data-emp="${YO}">${icono("bolsa")}<span>Me llevo un producto<small>Del inventario, al precio que pagás</small></span></button>
     </div>
     <div class="seccion-h"><h3>Días</h3>${conAlgo ? `<span>${hhmm(D.minutos_total)} en el local</span>` : ""}</div>
-    ${dias.map(d => dibujarDia(d, D)).join("") || `<div class="vacio-chico">No tenés nada pendiente.</div>`}
+    ${dibujarDias(dias, D) || `<div class="vacio-chico">No tenés nada pendiente.</div>`}
     ${D.movimientos.length ? `<div class="seccion-h"><h3>Adelantos y productos</h3></div>${movsHTML(D)}` : ""}
     <div id="cobrado"></div>`;
   enganchar($("#cuerpo"));
@@ -392,6 +392,29 @@ const horarioDe = d => d.tandas.length
 const redondear = x => { const f = Math.floor(x), r = x - f; return r > .5 || (r === .5 && f % 2) ? f + 1 : f; };
 const ROT = DUENO ? ["Entró", "Salió", "Volvió", "Se fue"] : ["Entré", "Salí", "Volví", "Me fui"];
 
+/* Los días, del más nuevo al más viejo. El domingo y el lunes en blanco van
+   juntos en un renglón: la pelu está cerrada y se abre solo si ella vino. */
+function dibujarDias(dias, r){
+  const quieto = d => d.cerrado && !d.minutos && !d.trabajos.length;
+  const html = [];
+  for(let i = 0; i < dias.length; i++){
+    if(!quieto(dias[i])){ html.push(dibujarDia(dias[i], r)); continue; }
+    const par = [dias[i]];
+    while(i + 1 < dias.length && quieto(dias[i + 1]) && sumarDias(dias[i + 1].fecha, 1) === par[0].fecha)
+      par.unshift(dias[++i]);
+    html.push(peluCerrada(par, r));
+  }
+  return html.join("");
+}
+
+function peluCerrada(par, r){
+  const hoy = par.some(d => d.fecha === hoyArg());
+  return `<div class="dia cerrado-par${hoy ? " hoy-d" : ""}"><div class="dia-fila quieta">
+    <b>${par.map(d => diaCorto(d.fecha)).join(" y ")}</b><span class="det"><span class="tenue">Pelu cerrada</span></span>
+    <span class="vine">${par.map(d => `<button class="b-out btn-chico cargar-h" data-emp="${r.empleado.id}" data-fecha="${d.fecha}">${
+      DUENO ? "Vino" : "Vine"} el ${diaDe(d.fecha).toLowerCase()}</button>`).join("")}</span></div></div>`;
+}
+
 /* Un renglón por día, que se abre para ver el horario y los trabajos. Están
    todos los días desde el último pago, así que uno en blanco es "no vino" y no
    "falta cargarlo". */
@@ -406,9 +429,10 @@ function dibujarDia(d, r){
       : esHoy ? "todavía sin cargar" : DUENO ? "no vino" : "no viniste"}</span></span>
     ${botonHorario("Cargar horario")}</div></div>`;
 
-  const faltaHoras = !d.minutos && !d.horas_pagadas;
+  const faltaHoras = !d.minutos && !d.horas_pagadas && !d.cerrado;
   const faltaTiempo = d.trabajos.some(t => !t.minutos);
   const det = (d.horas_pagadas ? "horas ya cobradas" : faltaHoras ? `<span class="falta">Falta el horario</span>`
+               : !d.minutos ? `<span class="tenue">Pelu cerrada</span>`
                : d.tandas.length ? textoTandas(d.tandas) : hhmm(d.minutos))
     + ` · ${d.trabajos.length ? plural(d.trabajos.length, "trabajo", "trabajos") : "sin trabajos"}`
     + (faltaTiempo ? ` · <span class="falta">falta un tiempo</span>` : "")
@@ -420,6 +444,7 @@ function dibujarDia(d, r){
     ${abierto ? `<div class="dia-cuerpo">
       <div class="dia-horario">${d.horas_pagadas ? `<span>Las horas de este día ya se cobraron.</span>`
         : d.minutos ? `<span><b>${horarioDe(d)}</b></span>${botonHorario("Corregir horario")}`
+        : d.cerrado ? `<span class="tenue">Pelu cerrada: se paga la comisión sola</span>${botonHorario("Cargar horario")}`
         : `<span class="falta">Sin horario</span>${botonHorario("Cargar horario")}`}</div>
       ${d.minutos ? `<div class="cuentita">${hhmm(d.minutos)} en el local${d.minutos_trabajos ? ` − ${hhmm(d.minutos_trabajos)} en trabajos con comisión` : ""} = <b>${hhmm(d.minutos_pagados)} por hora</b>, ${fmt(d.horas)}</div>` : ""}
       ${d.trabajos.map(t => dibujarTrabajo(t, emp)).join("")}
@@ -510,9 +535,11 @@ function tarjetaHoy(d){
   if(d.minutos && !EDITANDO_HOY) return `<div class="hoy"><div class="hoy-cab"><h3>Hoy, ${diaLargo(d.fecha)}</h3></div>
     <div class="cargado"><span>${d.tandas.length ? horarioDe(d) : "Horas cargadas"}</span><b>${hhmm(d.minutos)}</b>
       <button class="lapiz" id="editarHoy" aria-label="Corregir el horario de hoy">${icono("lapiz")}</button></div></div>`;
+  if(d.cerrado && !d.minutos && !EDITANDO_HOY) return `<div class="hoy"><div class="hoy-cab"><h3>Hoy, ${diaLargo(d.fecha)}</h3></div>
+    <div class="cargado"><span>Pelu cerrada</span><button class="b-out" id="vineHoy">Vine igual</button></div></div>`;
   const sugerido = !d.tandas.length && d.sugerido.length;
   return `<div class="hoy"><div class="hoy-cab"><h3>Hoy, ${diaLargo(d.fecha)}</h3>
-      ${sugerido ? `<span class="nota-hoy">Es tu horario de la agenda: cambiá lo que no fue así</span>` : ""}</div>
+      ${sugerido ? `<span class="nota-hoy">Es tu horario ${d.cerrado ? "de siempre" : "de la agenda"}: cambiá lo que no fue así</span>` : ""}</div>
     <div class="tandas" id="hoyTandas" data-fecha="${d.fecha}">${tandasHTML(d.tandas.length ? d.tandas : d.sugerido)}</div>
     <div class="hoy-acc">${EDITANDO_HOY ? `<button class="b-out" id="cancelarHoy">Cancelar</button>` : ""}
       <button class="b-ok" id="guardarHoy">Guardar</button></div></div>`;
@@ -753,7 +780,8 @@ function enganchar(raiz){
       else { EDITANDO_HOY = true; boton.disabled = false; }
     };
   }
-  const editarHoy = raiz.querySelector("#editarHoy"), cancelarHoy = raiz.querySelector("#cancelarHoy");
+  const editarHoy = raiz.querySelector("#editarHoy") || raiz.querySelector("#vineHoy"),
+        cancelarHoy = raiz.querySelector("#cancelarHoy");
   if(editarHoy) editarHoy.onclick = () => { EDITANDO_HOY = true; repintar(); };
   if(cancelarHoy) cancelarHoy.onclick = () => { EDITANDO_HOY = false; repintar(); };
   raiz.querySelectorAll(".editar-min").forEach(b => b.onclick = () => {

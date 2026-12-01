@@ -123,3 +123,39 @@ def test_sin_duracion_en_ningun_lado_no_se_carga(db, api):
     r = api.post("/api/sueldos/trabajo-suelto", json={"empleado_id": e.id, "item_id": it.id,
                                                       "fecha": dia_abierto()})
     assert r.status_code == 400
+
+
+# --- la pelu cerrada (domingo y lunes) ---
+
+def dia_cerrado(db, e):
+    """El último día de pelu cerrada ya vivido, con un pago anterior que lo deja a la vista."""
+    f = main.hoy_argentina()
+    while f.weekday() not in main.DIAS_CERRADO: f -= timedelta(days=1)
+    db.add(models.Liquidacion(empleado_id=e.id, desde=(f - timedelta(days=7)).isoformat(),
+                              hasta=(f - timedelta(days=1)).isoformat(), total=0))
+    db.commit()
+    return f.isoformat()
+
+
+def test_la_pelu_cerrada_propone_el_horario_de_siempre_y_no_el_de_la_agenda(db, api):
+    e = carla(db)
+    f = dia_cerrado(db, e)
+    db.add_all([models.HorarioEmpleado(empleado_id=e.id, dia_semana=d, desde="10:00", hasta="19:00")
+                for d in (1, 2, 3, 4, 5)])
+    # La agenda abre ese día para depilación: Sueldos no se entera.
+    db.add(models.ExcepcionHorario(empleado_id=e.id, fecha=f, desde="09:00", hasta="13:00"))
+    db.commit()
+    d = el_dia(api, e, f)
+    assert d["cerrado"] and d["sugerido"] == [["10:00", "19:00"]]
+
+
+def test_un_trabajo_con_la_pelu_cerrada_no_frena_el_pago(db, api):
+    e = carla(db)
+    f = dia_cerrado(db, e)
+    it = models.Item(categoria="Color", nombre="Color raíz", precio=28000, precio_transfer=31200,
+                     activo=True, es_comision=True, comision_pct=40, duracion_min=90)
+    db.add(it); db.commit()
+    api.post("/api/sueldos/trabajo-suelto", json={"empleado_id": e.id, "item_id": it.id, "fecha": f})
+    r = api.post("/api/sueldos/pagar", json={"hasta": f, "pagos": [{"empleado_id": e.id}]})
+    assert r.status_code == 200, r.text
+    assert r.json()["total"] == 11200          # la comisión sola, sin horas

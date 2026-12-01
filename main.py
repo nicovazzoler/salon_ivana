@@ -1,3 +1,4 @@
+from collections import Counter
 from fastapi import FastAPI, Depends, HTTPException, Header, Request
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, StreamingResponse, Response
@@ -2064,8 +2065,7 @@ def resumen_pendiente(db, empleado, hasta: date | None = None) -> dict:
     # Los días desde el último pago están todos, aunque estén en blanco: es
     # donde ella carga sus horas, y el día que vino sin facturar nada necesita
     # dónde declararse. Los que no pasaron no, que un casillero de horas en un
-    # día que no existe es plata; los de DIAS_CERRADO tampoco, salvo que pasara
-    # algo. Y no más de dos semanas para atrás: un mes en blanco no dice nada.
+    # día que no existe es plata. Y no más de dos semanas para atrás.
     ultimo = (db.query(func.max(models.Liquidacion.hasta))
                 .filter(models.Liquidacion.empleado_id == empleado.id,
                         _no_depi(models.Liquidacion.depilacion)).scalar())
@@ -2073,8 +2073,7 @@ def resumen_pendiente(db, empleado, hasta: date | None = None) -> dict:
     f = max(relleno, hoy - timedelta(days=13))
     while f.isoformat() <= tope:
         iso = f.isoformat()
-        if (iso not in dias and f.weekday() not in DIAS_CERRADO
-                and not (arranque and iso < arranque)):
+        if iso not in dias and not (arranque and iso < arranque):
             dias[iso] = {"id": None, "fecha": iso, "minutos": 0, "tandas": [], "trabajos": []}
         f += timedelta(days=1)
 
@@ -2084,7 +2083,11 @@ def resumen_pendiente(db, empleado, hasta: date | None = None) -> dict:
     ya_pagadas = {f for (f,) in db.query(models.HoraTrabajada.fecha).filter(
         models.HoraTrabajada.empleado_id == empleado.id,
         models.HoraTrabajada.liquidacion_id.isnot(None)).distinct()}
+    siempre = horario_de_siempre(db, empleado.id)
     for f, d in dias.items():
+        # Con la pelu cerrada no se espera a nadie: el día no pide horas, y abrirlo
+        # es de ella y solo acá. Lo que abre la agenda es la depilación, que no va.
+        d["cerrado"] = date.fromisoformat(f).weekday() in DIAS_CERRADO
         d["horas_pagadas"] = f in ya_pagadas and not d["minutos"]
         # Horas en un día sin ningún trabajo detrás. No está mal —se puede venir
         # a ordenar el local— pero es lo único que nadie puede cruzar contra un
@@ -2092,8 +2095,8 @@ def resumen_pendiente(db, empleado, hasta: date | None = None) -> dict:
         d["sin_respaldo"] = bool(d["minutos"]) and not d["trabajos"]
         d["trabajos"].sort(key=lambda t: (t["numero"] or 0, t["id"] or 0))
         # Lo que dice la agenda para ese día, para no tipear el horario de siempre.
-        d["sugerido"] = ([[x["desde"], x["hasta"]] for x in disponibilidad(db, empleado.id, f)["tramos"]][:2]
-                         if not d["minutos"] and not d["horas_pagadas"] else [])
+        d["sugerido"] = ([] if d["minutos"] or d["horas_pagadas"] else siempre if d["cerrado"]
+                         else [[x["desde"], x["hasta"]] for x in disponibilidad(db, empleado.id, f)["tramos"]][:2])
         listos = [t for t in d["trabajos"] if t["minutos"] > 0]
         d["minutos_trabajos"] = sum(t["minutos"] for t in listos)
         # Las horas de los trabajos a comisión ya se pagan con la comisión, así
@@ -2133,13 +2136,24 @@ def resumen_pendiente(db, empleado, hasta: date | None = None) -> dict:
         # Frena el pago un día CON trabajos y sin horas: ese vino seguro, y en
         # cero se le paga la comisión sin las horas. Un día vacío es un día que
         # no vino y no frena nada.
-        "dias_sin_horas": [d["fecha"] for d in lista
-                           if not d["minutos"] and d["trabajos"] and not d["horas_pagadas"]],
+        "dias_sin_horas": [d["fecha"] for d in lista if not d["minutos"] and d["trabajos"]
+                           and not d["horas_pagadas"] and not d["cerrado"]],
         "sin_respaldo": sum(1 for d in lista if d["sin_respaldo"]),
         "vacio": not con_algo,
         "hoy": hoy.isoformat(),
         "arranque": arranque,
     }
+
+def horario_de_siempre(db, empleado_id: int) -> list[list[str]]:
+    """El horario fijo que más días se repite en su semana, para un día que no lo tiene."""
+    por_dia = {}
+    for h in (db.query(models.HorarioEmpleado)
+                .filter(models.HorarioEmpleado.empleado_id == empleado_id)
+                .order_by(models.HorarioEmpleado.desde)):
+        por_dia.setdefault(h.dia_semana, []).append((h.desde, h.hasta))
+    if not por_dia: return []
+    comun = Counter(tuple(t) for t in por_dia.values()).most_common(1)[0][0]
+    return [list(t) for t in comun[:2]]
 
 def movimientos_pendientes(db, empleado_id: int, tope: str) -> list[dict]:
     q = (db.query(models.MovimientoSueldo)
