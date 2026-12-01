@@ -159,3 +159,27 @@ def test_un_trabajo_con_la_pelu_cerrada_no_frena_el_pago(db, api):
     r = api.post("/api/sueldos/pagar", json={"hasta": f, "pagos": [{"empleado_id": e.id}]})
     assert r.status_code == 200, r.text
     assert r.json()["total"] == 11200          # la comisión sola, sin horas
+
+
+# --- "no vine" ---
+
+def test_no_vine_queda_dicho_y_se_deshace(db, api):
+    e, f = carla(db), dia_abierto()
+    assert api.put("/api/sueldos/horas", json={"empleado_id": e.id, "fecha": f, "falta": True}).status_code == 200
+    d = el_dia(api, e, f)
+    assert (d["falta"], d["minutos"]) == (True, 0)
+    reg = api.get("/api/sueldos/registro?dias=7").json()
+    assert sum(s["faltas"] for s in reg["empleadas"][0]["semanas"]) == 1
+    api.put("/api/sueldos/horas", json={"empleado_id": e.id, "fecha": f, "tandas": []})
+    assert el_dia(api, e, f)["falta"] is False
+    assert db.query(models.HoraTrabajada).count() == 0
+
+
+def test_con_trabajos_ese_dia_no_se_marca_falta(db, api):
+    e, f = carla(db), dia_abierto()
+    it = models.Item(categoria="Color", nombre="Color raíz", precio=28000, precio_transfer=31200,
+                     activo=True, es_comision=True, comision_pct=40, duracion_min=90)
+    db.add(it); db.commit()
+    api.post("/api/sueldos/trabajo-suelto", json={"empleado_id": e.id, "item_id": it.id, "fecha": f})
+    r = api.put("/api/sueldos/horas", json={"empleado_id": e.id, "fecha": f, "falta": True})
+    assert r.status_code == 400 and "trabajos" in r.json()["detail"]

@@ -389,8 +389,18 @@ día vacío es un día que no vino. Un trabajo sin duración sigue frenando igua
 recibe `hasta` y a varias empleadas juntas, en un solo pedido: o se pagan todas
 o ninguna. Cada una queda con su liquidación y lo de después de `hasta` sigue
 pendiente. Las semanas fijas obligaban a "pagos parciales" y "cerrar la semana
-igual" cada vez que se pagaba un jueves; hoy eso es elegir el día. El viernes es
-el día de pago, pero la pantalla no lo sabe: propone hoy.
+igual" cada vez que se pagaba un jueves; hoy eso es elegir el día. La tabla de
+la dueña muestra todo lo pendiente hasta hoy, y el período se elige en el
+cartel de pagar: "Desde" lo pone cada una (el día después de su último pago) y
+"Hasta" viene con hoy. Lo que frena se resuelve ahí: a la que solo le falta el
+horario del último día se le paga hasta el anterior (`hasta` propio en su
+pago), o se la saca de ese pago, sin frenar a las otras.
+
+**"No vine" se marca** (`horas_trabajadas.falta`): sin horas y sin trabajos,
+pero dicho, para que un día en blanco no se confunda con uno que todavía no se
+cargó. Lo marca ella o la dueña, desde el día o desde la tarjeta de Hoy, y se
+deshace. Con trabajos a su nombre ese día no se puede: si facturó, vino. No mueve
+plata y la agenda no se entera; Horas y trabajos de Reportes las cuenta.
 
 **Las horas de los trabajos se restan del MISMO día.** Si un día duraron más que
 las horas declaradas, ese día paga cero horas y no le quita a los otros.

@@ -530,6 +530,9 @@ class HoraTrabajada(Base):
     hasta = Column(String)
     desde2 = Column(String)
     hasta2 = Column(String)
+    # Marcado "no vine": sin horas y sin trabajos, pero dicho. Un día en blanco
+    # puede ser que todavía no lo cargó.
+    falta = Column(Boolean, default=False)
     # NULL = pendiente. Es lo único que decide si entra en el próximo cierre.
     liquidacion_id = Column(Integer, ForeignKey("liquidaciones.id"), index=True)
     cargado = Column(DateTime, default=fecha_hora_now_utc)

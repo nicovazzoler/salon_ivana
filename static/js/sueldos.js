@@ -78,26 +78,29 @@ async function refrescar(){
 
 /* ======================= la dueña: pagar ======================= */
 
-let HASTA = hoyArg();
-// Quién está tildado para pagar. Sin marca, la que se puede pagar va tildada.
+// Quién está tildado para pagar. Sin marca, la que tiene algo para cobrar va tildada.
 let MARCAS = {};
-// Lo que se acaba de pagar, para decirlo en la fila hasta que se cambie de día.
+// Lo que se acaba de pagar, para decirlo en la fila hasta que se recargue.
 let RECIEN = {};
 let LIQS = null, VER_TODO_PAGADO = false, VER_TODO_COBRADO = false;
 const DETALLES = new Map();
 const ABIERTOS = new Set();
 
 async function cargarDuena(){
-  const ids = EMPLEADOS.map(e => e.id);
-  const res = await Promise.all(ids.map(async id =>
-    (await pedir(`/api/sueldos/pendiente?empleado_id=${id}&hasta=${HASTA}`)).json()));
-  RES = Object.fromEntries(res.map(r => [r.empleado.id, r]));
+  RES = await pendientesHasta(EMPLEADOS.map(e => e.id), hoyArg());
   LIQS = porPago(await (await pedir("/api/sueldos/liquidaciones?limite=300")).json());
   pintarDuena();
 }
 
-// Lo que no deja pagarle, y lo que se avisa pero no frena.
-function estadoDe(e, r){
+async function pendientesHasta(ids, hasta){
+  const res = await Promise.all(ids.map(async id =>
+    (await pedir(`/api/sueldos/pendiente?empleado_id=${id}&hasta=${hasta}`)).json()));
+  return Object.fromEntries(res.map(r => [r.empleado.id, r]));
+}
+
+/* Lo que no deja pagarle hasta ese día, y lo que se avisa pero no frena. Si lo
+   único que falta es el horario del último día, se arregla pagando hasta el anterior. */
+function estadoDe(r){
   const frena = [], avisa = [];
   r.dias_sin_horas.forEach(f => frena.push(f === hoyArg() ? "Le falta el horario de hoy" : `Le falta el horario del ${diaCorto(f).toLowerCase()}`));
   if(r.sin_tiempo) frena.push(r.sin_tiempo === 1 ? "Un trabajo sin duración" : `${r.sin_tiempo} trabajos sin duración`);
@@ -105,7 +108,8 @@ function estadoDe(e, r){
   if(!r.ganado) frena.push("Nada para pagar");
   else if(r.total <= 0) frena.push(`Los adelantos cubren todo: quedan ${fmt(-r.total)} para el próximo pago`);
   if(r.sin_respaldo) avisa.push(r.sin_respaldo === 1 ? "Un día con horario y sin ningún trabajo" : `${r.sin_respaldo} días con horario y sin trabajos`);
-  return { frena, avisa, marcada: !frena.length && MARCAS[e.id] !== false };
+  const soloElUltimo = frena.length === 1 && r.dias_sin_horas.length === 1 && r.dias_sin_horas[0] === r.hasta;
+  return { frena, avisa, soloElUltimo };
 }
 
 function filasDuena(){
@@ -113,24 +117,21 @@ function filasDuena(){
   // mientras haya plata pendiente hay que pagársela.
   return EMPLEADOS
     .filter(e => RES[e.id] && ((e.activo !== false && e.cobra_sueldo) || !RES[e.id].vacio || RECIEN[e.id]))
-    .map(e => ({ e, r: RES[e.id], ...estadoDe(e, RES[e.id]) }));
+    .map(e => {
+      const r = RES[e.id], hay = r.ganado > 0 && r.total > 0;
+      return { e, r, ...estadoDe(r), hay, marcada: hay && MARCAS[e.id] !== false };
+    });
 }
 
+/* La tabla es todo lo pendiente hasta hoy. Las casillas solo eligen a quién: el
+   período se elige en el cartel, y lo que frena se resuelve ahí. */
 function pintarDuena(){
   const filas = filasDuena(), elegidas = filas.filter(f => f.marcada && !RECIEN[f.e.id]);
-  const total = elegidas.reduce((a, f) => a + f.r.total, 0);
   const debe = filas.reduce((a, f) => a + Math.max(f.r.total, 0), 0);
-  const hoy = hoyArg(), ayer = sumarDias(hoy, -1), otro = HASTA !== hoy && HASTA !== ayer;
   $("#cardPagar").innerHTML = `
     <div class="card-head con-datos"><div class="titulo"><h2>Pagar sueldos</h2></div>
-      <div class="kpis"><div class="kpi"><span class="lbl">Se debe hasta ${HASTA === hoy ? "hoy" : diaCorto(HASTA).toLowerCase()}</span>
+      <div class="kpis"><div class="kpi"><span class="lbl">Se debe hasta hoy</span>
         <span class="val">${fmt(debe)}</span></div></div></div>
-    <div class="hasta"><span>Lo trabajado hasta</span>
-      <div class="segmento">
-        <button data-h="${hoy}" class="${HASTA === hoy ? "on" : ""}">Hoy<small>${diaCorto(hoy)}</small></button>
-        <button data-h="${ayer}" class="${HASTA === ayer ? "on" : ""}">Ayer<small>${diaCorto(ayer)}</small></button>
-        <label class="${otro ? "on" : ""}">Otro día <input type="date" id="hastaOtra" value="${otro ? HASTA : ""}" max="${hoy}"></label>
-      </div></div>
     ${filas.length ? `<div class="pagos">
       <div class="pcab"><span><input type="checkbox" id="todas" aria-label="Marcar todas"></span><span>Empleada</span>
         <span>Comisiones</span><span>Horas</span><span>Descuentos</span><span>A pagar</span></div>
@@ -138,15 +139,13 @@ function pintarDuena(){
     </div>
     <div class="pie-pago">
       <button class="b-ok" id="pagar"${elegidas.length ? "" : " disabled"}>${elegidas.length
-        ? `Pagar ${fmt(total)} a ${elegidas.length === 1 ? elegidas[0].e.nombre : elegidas.length + " empleadas"}`
+        ? `Pagar sueldos a ${elegidas.length === 1 ? elegidas[0].e.nombre : elegidas.length + " empleadas"}`
         : "Elegí a quién pagarle"}</button>
     </div>` : `<div class="vacio"><b>No hay nadie que cobre sueldo</b>Se marca en Valores y comisiones.</div>`}`;
 
   const P = $("#cardPagar");
-  P.querySelectorAll(".segmento button[data-h]").forEach(b => b.onclick = () => cambiarHasta(b.dataset.h));
-  $("#hastaOtra").onchange = ev => { if(ev.target.value) cambiarHasta(ev.target.value > hoy ? hoy : ev.target.value); };
   P.querySelectorAll(".prow input[type=checkbox]").forEach(x => x.onchange = () => { MARCAS[x.dataset.id] = x.checked; pintarDuena(); });
-  const pagables = filas.filter(f => !f.frena.length && !RECIEN[f.e.id]), todas = $("#todas");
+  const pagables = filas.filter(f => f.hay && !RECIEN[f.e.id]), todas = $("#todas");
   if(todas){
     todas.disabled = !pagables.length;
     todas.checked = pagables.length > 0 && pagables.every(f => f.marcada);
@@ -157,29 +156,27 @@ function pintarDuena(){
     const k = "emp" + b.dataset.id; ABIERTOS.has(k) ? ABIERTOS.delete(k) : ABIERTOS.add(k); pintarDuena();
   });
   const pagar = $("#pagar");
-  if(pagar) pagar.onclick = () => cartelPagar(elegidas);
+  if(pagar) pagar.onclick = () => cartelPagar(elegidas.map(f => f.e));
   enganchar(P);
   pintarPagado();
 }
-
-function cambiarHasta(h){ HASTA = h; MARCAS = {}; RECIEN = {}; cargarDuena(); }
 
 function filaPago(f){
   const { e, r } = f;
   if(RECIEN[e.id] !== undefined) return `<div class="pfila"><div class="prow apagada"><span></span>
       <span class="quien-fija">${esc(e.nombre)}</span>
       <span class="n recien"><span class="aviso ok">Pagado recién</span></span><span class="n total">${fmt(RECIEN[e.id])}</span></div></div>`;
-  const ok = !f.frena.length, k = "emp" + e.id, abierto = ABIERTOS.has(k);
-  return `<div class="pfila${abierto ? " abierta" : ""}"><div class="prow${ok ? "" : " apagada"}">
-      <input type="checkbox" data-id="${e.id}" aria-label="Pagarle a ${esc(e.nombre)}"${f.marcada ? " checked" : ""}${ok ? "" : " disabled"}>
+  const k = "emp" + e.id, abierto = ABIERTOS.has(k);
+  return `<div class="pfila${abierto ? " abierta" : ""}"><div class="prow${f.hay ? "" : " apagada"}">
+      <input type="checkbox" data-id="${e.id}" aria-label="Pagarle a ${esc(e.nombre)}"${f.marcada ? " checked" : ""}${f.hay ? "" : " disabled"}>
       <span><button class="quien" data-id="${e.id}" aria-expanded="${abierto}">${esc(e.nombre)}${icono("flecha")}</button>
-        <span class="desde">${r.desde ? `${diaCorto(r.desde).toLowerCase()} a ${diaCorto(r.hasta).toLowerCase()} · ` : ""}${
+        <span class="desde">${r.desde ? `${diaCorto(r.desde).toLowerCase()} a hoy · ` : ""}${
           hhmm(r.minutos_total)} en el local</span></span>
       <span class="n"><span class="rot-movil">Comisiones <small>${plural(r.trabajos, "trabajo", "trabajos")}</small></span>${fmt(r.total_comisiones)}<small class="esc">${plural(r.trabajos, "trabajo", "trabajos")} · ${hhmm(r.minutos_comision)}</small></span>
       <span class="n"><span class="rot-movil">Horas <small>${hhmm(r.minutos_pagados)}</small></span>${fmt(r.total_horas)}<small class="esc">${hhmm(r.minutos_pagados)}</small></span>
       <span class="n${r.descuentos ? " resta" : ""}"><span class="rot-movil">Descuentos</span>${r.descuentos ? fmt(-r.descuentos) : "—"}</span>
       <span class="n total">${fmt(Math.max(r.total, 0))}</span></div>
-    ${f.frena.length || f.avisa.length ? `<div class="avisos">${f.frena.map(t => `<span class="aviso frena">${esc(t)}</span>`).join("")}${
+    ${f.hay && (f.frena.length || f.avisa.length) ? `<div class="avisos">${f.frena.map(t => `<span class="aviso frena">${esc(t)}</span>`).join("")}${
       f.avisa.map(t => `<span class="aviso">${esc(t)}</span>`).join("")}</div>` : ""}
     ${abierto ? `<div class="pdetalle">
       ${dibujarDias([...r.dias].reverse(), r) || `<div class="vacio-chico">No hay días sin cobrar.</div>`}
@@ -192,47 +189,108 @@ function filaPago(f){
   </div>`;
 }
 
-/* El cartel de pagar: una forma por empleada, que la de una no es la de otra, y
-   cuánto sale de la caja en cada forma, que es lo que hay que tener en la mano. */
-function cartelPagar(elegidas){
-  const estados = {};
-  const total = elegidas.reduce((a, f) => a + f.r.total, 0);
-  const desc = elegidas.reduce((a, f) => a + f.r.adelantos, 0);
-  cartelForm({ titulo: `Pagar ${fmt(total)}`, si: `Pagar ${fmt(total)}`, clase: "pagar",
-    texto: `Lo trabajado hasta ${HASTA === hoyArg() ? "hoy" : diaLargo(HASTA)}.${desc ? ` Los adelantos (${fmt(desc)}) ya salieron de la caja el día que se dieron.` : ""}`,
-    cuerpo: elegidas.map(f => `<div class="pago-emp"><div class="cab"><b>${esc(f.e.nombre)}</b>
-        <small>${f.r.desde ? `${diaCorto(f.r.desde).toLowerCase()} a ${diaCorto(f.r.hasta).toLowerCase()}` : ""}</small>
-        <span class="plata">${fmt(f.r.total)}</span></div>
-      ${formasHTML("p" + f.e.id, "Efectivo")}</div>`).join("")
-      + `<div class="dia-caja"><label for="fechaPago">Día de la caja</label>
-          <input type="date" id="fechaPago" value="${hoyArg()}" max="${hoyArg()}"></div><p class="sale" id="sale"></p>`,
-    alAbrir: (fondo, si) => {
-      const act = () => {
-        let ef = 0, tr = 0, ok = true;
-        elegidas.forEach(f => {
-          const st = estados[f.e.id]; if(!st) return;
-          const t = f.r.total;
-          if(st.forma === "Efectivo") ef += t;
-          else if(st.forma === "Transferencia") tr += t;
-          else { ef += st.ef; tr += t - st.ef; ok = ok && formaLista(st, t); }
-        });
-        const f = fondo.querySelector("#fechaPago").value || hoyArg();
-        fondo.querySelector("#sale").innerHTML = `Sale de la caja ${f === hoyArg() ? "de hoy" : "del " + dm(f)}: <b>${fmt(ef)}</b> en efectivo${tr ? ` y <b>${fmt(tr)}</b> por transferencia` : ""}.`;
-        si.disabled = !ok;
+/* El cartel de pagar. "Desde" lo pone cada una (el día después de su último
+   pago) y "Hasta" viene con hoy; una sola puede ir hasta otro día o quedar
+   afuera. Los montos se piden al servidor para el período elegido. */
+function cartelPagar(emps){
+  const hoy = hoyArg();
+  let hasta = hoy, res = {}, listas = [];
+  const propio = {};          // {hasta} o {fuera}, de a una
+  const formas = {};          // la forma elegida de cada una sobrevive a redibujar
+  const desdes = [...new Set(emps.map(e => RES[e.id].desde).filter(Boolean))].sort();
+  cartelForm({ titulo: "Pagar sueldos", si: "Pagar", clase: "pagar",
+    cuerpo: `<div class="periodo">
+        <div class="campo"><label>Desde</label><div class="fijo">${desdes.length === 1
+          ? `${diaDe(desdes[0])} ${dm(desdes[0])}` : "Su último pago"}</div></div>
+        <div class="campo"><label for="pHasta">Hasta</label><input type="date" id="pHasta" value="${hoy}" max="${hoy}"></div>
+      </div>
+      <div id="pFilas"></div>
+      <div class="dia-caja"><label for="fechaPago">Día de la caja</label>
+        <input type="date" id="fechaPago" value="${hoy}" max="${hoy}"></div>
+      <p class="sale" id="sale"></p>`,
+    alAbrir: async (fondo, si) => {
+      const caja = fondo.querySelector("#pFilas");
+      // Solo dibuja la última: cambiar el "Hasta" dos veces seguidas no mezcla los dos pedidos.
+      let turno = 0;
+      const cargar = async () => {
+        const mio = ++turno, porFecha = {}, nuevo = {};
+        emps.forEach(e => { const h = (propio[e.id] || {}).hasta || hasta; (porFecha[h] = porFecha[h] || []).push(e.id); });
+        for(const [h, ids] of Object.entries(porFecha)) Object.assign(nuevo, await pendientesHasta(ids, h));
+        if(mio !== turno) return;
+        res = nuevo;
+        dibujar();
       };
-      elegidas.forEach(f => { estados[f.e.id] = engancharFormas(fondo, "p" + f.e.id, () => f.r.total, act); });
-      fondo.querySelector("#fechaPago").onchange = act;
-      act();
+      const dibujar = () => {
+        listas = [];
+        let frenadas = 0;
+        caja.innerHTML = emps.map(e => {
+          const p = propio[e.id] || {}, nombre = esc(e.nombre);
+          if(p.fuera) return `<div class="pago-emp fuera"><div class="cab"><b>${nombre}</b><small>queda para otro pago</small>
+            <button type="button" class="b-out btn-chico vuelve" data-id="${e.id}">Volver a sumarla</button></div></div>`;
+          const r = res[e.id], est = estadoDe(r);
+          const periodo = r.desde ? `${diaCorto(r.desde).toLowerCase()} a ${diaCorto(r.hasta).toLowerCase()}` : "";
+          if(est.frena.length){
+            frenadas++;
+            const anterior = sumarDias(r.hasta, -1);
+            return `<div class="pago-emp frenada"><div class="cab"><b>${nombre}</b><small>${periodo}</small></div>
+              <div class="avisos">${est.frena.map(t => `<span class="aviso frena">${esc(t)}</span>`).join("")}</div>
+              <div class="arreglos">${est.soloElUltimo ? `<button type="button" class="b-out btn-chico hasta-ant" data-id="${e.id}" data-h="${anterior}">Pagar hasta ${diaCorto(anterior).toLowerCase()}</button>` : ""}
+                <button type="button" class="b-out btn-chico saca" data-id="${e.id}">Sacarla de este pago</button></div></div>`;
+          }
+          listas.push({ e, r });
+          return `<div class="pago-emp"><div class="cab"><b>${nombre}</b><small>${periodo}${p.hasta ? " · solo ella" : ""}</small>
+              <span class="plata">${fmt(r.total)}</span></div>
+            ${est.avisa.length ? `<div class="avisos">${est.avisa.map(t => `<span class="aviso">${esc(t)}</span>`).join("")}</div>` : ""}
+            ${formasHTML("p" + e.id, (formas[e.id] || {}).forma || "Efectivo")}</div>`;
+        }).join("");
+        const act = () => {
+          let ef = 0, tr = 0, ok = true;
+          listas.forEach(({ e, r }) => {
+            const st = formas[e.id], t = r.total;
+            if(!st) return;
+            if(st.forma === "Efectivo") ef += t;
+            else if(st.forma === "Transferencia") tr += t;
+            else { ef += st.ef; tr += t - st.ef; ok = ok && formaLista(st, t); }
+          });
+          const f = fondo.querySelector("#fechaPago").value || hoy;
+          fondo.querySelector("#sale").innerHTML = listas.length
+            ? `Sale de la caja ${f === hoy ? "de hoy" : "del " + dm(f)}: <b>${fmt(ef)}</b> en efectivo${tr ? ` y <b>${fmt(tr)}</b> por transferencia` : ""}.` : "";
+          si.disabled = !ok || !listas.length || frenadas > 0;
+          si.textContent = frenadas ? "Falta resolver" : listas.length ? `Pagar ${fmt(ef + tr)}` : "Pagar";
+        };
+        listas.forEach(({ e, r }) => {
+          const antes = formas[e.id];
+          formas[e.id] = engancharFormas(fondo, "p" + e.id, () => r.total, act);
+          if(antes && antes.forma === "Mixto" && antes.ef){
+            const inp = fondo.querySelector(`[data-mixto="p${e.id}"] input`);
+            inp.value = String(antes.ef); inp.dispatchEvent(new Event("input"));
+          }
+        });
+        caja.querySelectorAll(".hasta-ant").forEach(b => b.onclick = () => { propio[b.dataset.id] = { hasta: b.dataset.h }; cargar(); });
+        caja.querySelectorAll(".saca").forEach(b => b.onclick = () => { propio[b.dataset.id] = { fuera: true }; dibujar(); });
+        caja.querySelectorAll(".vuelve").forEach(b => b.onclick = () => { delete propio[b.dataset.id]; cargar(); });
+        fondo.querySelector("#fechaPago").onchange = act;
+        act();
+      };
+      fondo.querySelector("#pHasta").onchange = ev => {
+        hasta = ev.target.value && ev.target.value <= hoy ? ev.target.value : hoy;
+        Object.keys(propio).forEach(id => { if(propio[id].hasta) delete propio[id]; });
+        cargar();
+      };
+      si.disabled = true;
+      res = Object.fromEntries(emps.map(e => [e.id, RES[e.id]]));
+      dibujar();
     },
     alSi: async fondo => {
-      const cuerpo = { hasta: HASTA, fecha: fondo.querySelector("#fechaPago").value || hoyArg(),
-        pagos: elegidas.map(f => ({ empleado_id: f.e.id, forma_pago: estados[f.e.id].forma,
-                                    efectivo: estados[f.e.id].forma === "Mixto" ? estados[f.e.id].ef : null })) };
+      if(!listas.length) return false;
+      const cuerpo = { hasta, fecha: fondo.querySelector("#fechaPago").value || hoy,
+        pagos: listas.map(({ e, r }) => ({ empleado_id: e.id, hasta: r.hasta, forma_pago: formas[e.id].forma,
+                                          efectivo: formas[e.id].forma === "Mixto" ? formas[e.id].ef : null })) };
       const r = await pedir("/api/sueldos/pagar", { method: "POST",
         headers: {"Content-Type": "application/json"}, body: JSON.stringify(cuerpo) });
       if(!r.ok){ toast((await r.json().catch(() => ({}))).detail || "No se pudo pagar"); return false; }
       const d = await r.json();
-      elegidas.forEach(f => RECIEN[f.e.id] = f.r.total);
+      listas.forEach(({ e, r }) => RECIEN[e.id] = r.total);
       toast(`Pagado. ${d.pagos.length === 1 ? "Quedó el egreso" : "Quedaron los egresos"} en la caja`);
       await cargarDuena();
     }});
@@ -365,7 +423,7 @@ function resumenCobro(liq){
     const com = tr.reduce((a, t) => a + t.comision, 0), mt = tr.reduce((a, t) => a + t.minutos, 0);
     const pagos = Math.max(d.minutos - mt, 0), horas = redondear(pagos * (liq.valor_hora || 0) / 60);
     return `<div class="rd"><b>${diaCorto(f)}</b>
-      <span class="det">${d.minutos ? `${hhmm(d.minutos)} en el local` : "sin horas"}${tr.length
+      <span class="det">${d.minutos ? `${hhmm(d.minutos)} en el local` : d.falta ? "no vino" : "sin horas"}${tr.length
         ? ` <em>· ${plural(tr.length, "trabajo", "trabajos")}, ${fmt(com)}</em>` : ""}${
         d.minutos ? ` <em>· ${hhmm(pagos)} por hora, ${fmt(horas)}</em>` : ""}</span>
       <span class="plata">${fmt(com + horas)}</span></div>`;
@@ -395,7 +453,7 @@ const ROT = DUENO ? ["Entró", "Salió", "Volvió", "Se fue"] : ["Entré", "Sal�
 /* Los días, del más nuevo al más viejo. El domingo y el lunes en blanco van
    juntos en un renglón: la pelu está cerrada y se abre solo si ella vino. */
 function dibujarDias(dias, r){
-  const quieto = d => d.cerrado && !d.minutos && !d.trabajos.length;
+  const quieto = d => d.cerrado && !d.minutos && !d.trabajos.length && !d.falta;
   const html = [];
   for(let i = 0; i < dias.length; i++){
     if(!quieto(dias[i])){ html.push(dibujarDia(dias[i], r)); continue; }
@@ -424,10 +482,14 @@ function dibujarDia(d, r){
   const clase = `dia${esHoy ? " hoy-d" : ""}`;
   const botonHorario = txt => d.horas_pagadas ? ""
     : `<button class="b-out btn-chico cargar-h" data-emp="${emp}" data-fecha="${d.fecha}">${txt}</button>`;
+  if(d.falta) return `<div class="${clase} falta-d"><div class="dia-fila quieta">
+    <b>${rotulo}</b><span class="det"><span class="falto">${DUENO ? "No vino" : "No viniste"}</span></span>
+    <span class="vine"><button class="b-out btn-chico deshacer-falta" data-emp="${emp}" data-fecha="${d.fecha}">Deshacer</button></span></div></div>`;
   if(!d.minutos && !d.trabajos.length) return `<div class="${clase}"><div class="dia-fila quieta">
     <b>${rotulo}</b><span class="det"><span class="tenue">${d.horas_pagadas ? "horas ya cobradas"
-      : esHoy ? "todavía sin cargar" : DUENO ? "no vino" : "no viniste"}</span></span>
-    ${botonHorario("Cargar horario")}</div></div>`;
+      : esHoy ? "todavía sin cargar" : "sin cargar"}</span></span>
+    ${d.horas_pagadas ? "" : `<span class="vine">${botonHorario("Cargar horario")}
+      <button class="b-out btn-chico marcar-falta" data-emp="${emp}" data-fecha="${d.fecha}">${DUENO ? "No vino" : "No vine"}</button></span>`}</div></div>`;
 
   const faltaHoras = !d.minutos && !d.horas_pagadas && !d.cerrado;
   const faltaTiempo = d.trabajos.some(t => !t.minutos);
@@ -532,6 +594,8 @@ const guardarHorario = (emp, fecha, tandas) => mandar("/api/sueldos/horas", "PUT
 
 let EDITANDO_HOY = false;
 function tarjetaHoy(d){
+  if(d.falta) return `<div class="hoy"><div class="hoy-cab"><h3>Hoy, ${diaLargo(d.fecha)}</h3></div>
+    <div class="cargado"><span>Hoy no viniste</span><button class="b-out deshacer-falta" data-emp="${YO}" data-fecha="${d.fecha}">Deshacer</button></div></div>`;
   if(d.minutos && !EDITANDO_HOY) return `<div class="hoy"><div class="hoy-cab"><h3>Hoy, ${diaLargo(d.fecha)}</h3></div>
     <div class="cargado"><span>${d.tandas.length ? horarioDe(d) : "Horas cargadas"}</span><b>${hhmm(d.minutos)}</b>
       <button class="lapiz" id="editarHoy" aria-label="Corregir el horario de hoy">${icono("lapiz")}</button></div></div>`;
@@ -541,7 +605,8 @@ function tarjetaHoy(d){
   return `<div class="hoy"><div class="hoy-cab"><h3>Hoy, ${diaLargo(d.fecha)}</h3>
       ${sugerido ? `<span class="nota-hoy">Es tu horario ${d.cerrado ? "de siempre" : "de la agenda"}: cambiá lo que no fue así</span>` : ""}</div>
     <div class="tandas" id="hoyTandas" data-fecha="${d.fecha}">${tandasHTML(d.tandas.length ? d.tandas : d.sugerido)}</div>
-    <div class="hoy-acc">${EDITANDO_HOY ? `<button class="b-out" id="cancelarHoy">Cancelar</button>` : ""}
+    <div class="hoy-acc">${!d.trabajos.length && !d.cerrado ? `<button class="b-out marcar-falta hoy-falta" data-emp="${YO}" data-fecha="${d.fecha}">Hoy no vine</button>` : ""}
+      ${EDITANDO_HOY ? `<button class="b-out" id="cancelarHoy">Cancelar</button>` : ""}
       <button class="b-ok" id="guardarHoy">Guardar</button></div></div>`;
 }
 
@@ -580,8 +645,8 @@ function cartelHorario(emp, fecha){
   cartelForm({
     titulo: `Horario del ${diaLargo(fecha)}`, texto: DUENO ? RES[emp].empleado.nombre : "",
     cuerpo: `<div class="tandas caja-t">${tandasHTML(d.tandas.length ? d.tandas : d.sugerido)}</div>`,
-    extra: d.minutos ? { texto: DUENO ? "No vino" : "No vine",
-                         alClick: () => mandar("/api/sueldos/horas", "PUT", {empleado_id: emp, fecha, tandas: []}) } : null,
+    extra: d.trabajos.length ? null : { texto: DUENO ? "No vino" : "No vine",
+      alClick: () => mandar("/api/sueldos/horas", "PUT", {empleado_id: emp, fecha, tandas: [], falta: !d.cerrado}) },
     alAbrir: (fondo, bSi) => engancharTandas(fondo.querySelector(".caja-t"), bSi),
     alSi: async fondo => {
       const t = leerTandas(fondo.querySelector(".caja-t"));
@@ -766,6 +831,12 @@ function enganchar(raiz){
   });
   raiz.querySelectorAll(".cargar-h").forEach(b => b.onclick = ev => {
     ev.stopPropagation(); cartelHorario(Number(b.dataset.emp), b.dataset.fecha);
+  });
+  // Marcar que no vino, o deshacerlo: el día vuelve a quedar sin cargar.
+  raiz.querySelectorAll(".marcar-falta, .deshacer-falta").forEach(b => b.onclick = ev => {
+    ev.stopPropagation();
+    const falta = b.classList.contains("marcar-falta");
+    mandar("/api/sueldos/horas", "PUT", {empleado_id: Number(b.dataset.emp), fecha: b.dataset.fecha, tandas: [], falta});
   });
   const caja = raiz.querySelector("#hoyTandas");
   if(caja){

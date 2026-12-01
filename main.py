@@ -41,7 +41,8 @@ def migrar():
         ("items", [("duracion_min", "INTEGER")]),
         ("liquidaciones", [("descuentos", "INTEGER"), ("egreso2_id", "INTEGER")]),
         ("horas_trabajadas", [("desde", "VARCHAR"), ("hasta", "VARCHAR"),
-                              ("desde2", "VARCHAR"), ("hasta2", "VARCHAR")]),
+                              ("desde2", "VARCHAR"), ("hasta2", "VARCHAR"),
+                              ("falta", "BOOLEAN DEFAULT FALSE")]),
     ):
         existentes = [c["name"] for c in insp.get_columns(tabla)]
         for col, tipo in columnas:
@@ -474,6 +475,7 @@ class HorasIn(BaseModel):
     # que todavía esté abierta en la tablet. Sin tandas y sin minutos: no vino.
     tandas: list[TandaIn] | None = None
     minutos: int | None = None
+    falta: bool = False                   # "no vine": se guarda dicho, sin horas
 class MinutosTrabajoIn(BaseModel):
     # Uno de los dos: linea_id si el trabajo salió de un comprobante, trabajo_id
     # si es suelto. Los sueltos nacen con la duración puesta, pero se tiene que
@@ -2054,12 +2056,12 @@ def resumen_pendiente(db, empleado, hasta: date | None = None) -> dict:
     horas = q_horas.order_by(models.HoraTrabajada.fecha).all()
 
     dias = {h.fecha: {"id": h.id, "fecha": h.fecha, "minutos": h.minutos or 0,
-                      "tandas": tandas_de(h), "trabajos": []} for h in horas}
+                      "tandas": tandas_de(h), "falta": bool(h.falta), "trabajos": []} for h in horas}
     for t in trabajos:
         f = t["fecha"]
         if not f: continue
         if f not in dias:
-            dias[f] = {"id": None, "fecha": f, "minutos": 0, "tandas": [], "trabajos": []}
+            dias[f] = {"id": None, "fecha": f, "minutos": 0, "tandas": [], "falta": False, "trabajos": []}
         dias[f]["trabajos"].append(t)
 
     # Los días desde el último pago están todos, aunque estén en blanco: es
@@ -2074,7 +2076,7 @@ def resumen_pendiente(db, empleado, hasta: date | None = None) -> dict:
     while f.isoformat() <= tope:
         iso = f.isoformat()
         if iso not in dias and not (arranque and iso < arranque):
-            dias[iso] = {"id": None, "fecha": iso, "minutos": 0, "tandas": [], "trabajos": []}
+            dias[iso] = {"id": None, "fecha": iso, "minutos": 0, "tandas": [], "falta": False, "trabajos": []}
         f += timedelta(days=1)
 
     # Días cuyas horas YA se pagaron. El día puede volver a aparecer con el
@@ -2685,15 +2687,28 @@ def cargar_horas(h: HorasIn, user = Depends(usuario_actual),
         raise HTTPException(400, "Fecha inválida")
     if cuando > hoy_argentina():
         raise HTTPException(400, "Ese día todavía no pasó")
-    if minutos == 0:
+    if h.falta:
+        if tuvo_trabajos(db, _empleado_o_404(db, h.empleado_id), cuando):
+            raise HTTPException(400, "Ese día tiene trabajos a su nombre")
+        tandas, minutos = [], 0
+    elif minutos == 0:
         if fila: db.delete(fila)
         db.commit(); return {"ok": True, "minutos": 0}
     if not fila:
         fila = models.HoraTrabajada(empleado_id=h.empleado_id, fecha=h.fecha)
         db.add(fila)
     fila.minutos = minutos
+    fila.falta = h.falta
     (fila.desde, fila.hasta), (fila.desde2, fila.hasta2) = (tandas + [(None, None)] * 2)[:2]
     db.commit(); return {"ok": True, "minutos": minutos}
+
+def tuvo_trabajos(db, emp, dia: date) -> bool:
+    """Si ese día tiene algún trabajo a comisión a su nombre, pagado o no: si facturó, vino."""
+    iso = dia.isoformat()
+    if db.query(models.TrabajoComision).filter(models.TrabajoComision.empleado_id == emp.id,
+                                               models.TrabajoComision.fecha == iso).first():
+        return True
+    return any(d["fecha"] == iso and d["trabajos"] for d in resumen_pendiente(db, emp, dia)["dias"])
 
 def _a_min(hhmm: str) -> int:
     h, m = hhmm.split(":")
@@ -2768,6 +2783,9 @@ class PagoSueldoIn(BaseModel):
     forma_pago: str = "Efectivo"         # "Efectivo", "Transferencia" o "Mixto"
     efectivo: int | None = None          # cuánto va en efectivo, si es mixto
     notas: str | None = None
+    # Hasta otro día que las demás: a la que le falta el horario de hoy se le
+    # paga hasta ayer, sin frenar a las otras.
+    hasta: str | None = None
 class PagarIn(BaseModel):
     hasta: str                           # lo trabajado hasta ese día, inclusive
     fecha: str | None = None             # el día de la caja en que sale la plata
@@ -2797,7 +2815,12 @@ def pagar_sueldos(datos: PagarIn, _ = Depends(solo_dueno), db: Session = Depends
     hechos = []
     for p in datos.pagos:
         emp = _empleado_o_404(db, p.empleado_id)
-        r = resumen_pendiente(db, emp, hasta)
+        try:
+            suyo = date.fromisoformat(p.hasta) if p.hasta else hasta
+        except ValueError:
+            raise HTTPException(400, "Fecha inválida")
+        if suyo > hoy_argentina(): raise HTTPException(400, "Ese día todavía no pasó")
+        r = resumen_pendiente(db, emp, suyo)
         frenar_pago(emp, r)
         liq = models.Liquidacion(
             empleado_id=emp.id, desde=r["desde"], hasta=r["hasta"],
@@ -3010,11 +3033,13 @@ def registro_sueldos(dias: int = 30, desde: str | None = None, hasta: str | None
     cual = lambda f: (date.fromisoformat(f) - inicio).days // 7
     salida = []
     for emp in db.query(models.Empleado).order_by(models.Empleado.nombre):
-        sem = [{"minutos": 0, "trabajos": 0, "minutos_trabajos": 0, "comisiones": 0} for _ in range(semanas)]
+        sem = [{"minutos": 0, "faltas": 0, "trabajos": 0, "minutos_trabajos": 0, "comisiones": 0}
+               for _ in range(semanas)]
         for h in db.query(models.HoraTrabajada).filter(
                 models.HoraTrabajada.empleado_id == emp.id,
                 models.HoraTrabajada.fecha.between(*lim)):
             sem[cual(h.fecha)]["minutos"] += h.minutos or 0
+            sem[cual(h.fecha)]["faltas"] += 1 if h.falta else 0
         trabajos = [(t.fecha, t.minutos or 0, t.comision or 0) for t in db.query(models.TrabajoComision).filter(
             models.TrabajoComision.empleado_id == emp.id,
             models.TrabajoComision.liquidacion_id.isnot(None),
@@ -3026,7 +3051,7 @@ def registro_sueldos(dias: int = 30, desde: str | None = None, hasta: str | None
         for f, mins, com in trabajos:
             s = sem[cual(f)]
             s["trabajos"] += 1; s["minutos_trabajos"] += mins; s["comisiones"] += com
-        if emp.cobra_sueldo or any(s["minutos"] or s["trabajos"] for s in sem):
+        if emp.cobra_sueldo or any(s["minutos"] or s["trabajos"] or s["faltas"] for s in sem):
             salida.append({"id": emp.id, "nombre": emp.nombre, "semanas": sem})
     return {"semanas": [{"desde": (inicio + timedelta(days=7 * i)).isoformat(),
                          "hasta": (inicio + timedelta(days=7 * i + 6)).isoformat(),
@@ -3209,7 +3234,8 @@ def detalle_liquidacion(liq_id: int, user = Depends(usuario_actual),
         "movimientos": [mov_dict(m) for m in db.query(models.MovimientoSueldo)
                         .filter(models.MovimientoSueldo.liquidacion_id == liq.id)
                         .order_by(models.MovimientoSueldo.fecha)],
-        "dias": [{"fecha": h.fecha, "minutos": h.minutos or 0, "tandas": tandas_de(h)} for h in horas],
+        "dias": [{"fecha": h.fecha, "minutos": h.minutos or 0, "tandas": tandas_de(h),
+                  "falta": bool(h.falta)} for h in horas],
         "trabajos": [{"fecha": t.fecha, "nombre": t.nombre, "cantidad": t.cantidad or 1,
                       "minutos": t.minutos or 0, "base": t.base or 0, "comision": t.comision or 0,
                       "suelto": t.linea_id is None}
@@ -5749,7 +5775,8 @@ def armar_backup(db) -> dict:
         "horas_trabajadas": [
             {"id": h.id, "empleado_id": h.empleado_id, "fecha": h.fecha,
              "minutos": h.minutos, "desde": h.desde, "hasta": h.hasta,
-             "desde2": h.desde2, "hasta2": h.hasta2, "liquidacion_id": h.liquidacion_id,
+             "desde2": h.desde2, "hasta2": h.hasta2, "falta": bool(h.falta),
+             "liquidacion_id": h.liquidacion_id,
              "cargado": _iso_utc(h.cargado)}
             for h in db.query(models.HoraTrabajada).order_by(models.HoraTrabajada.id).all()
         ],
