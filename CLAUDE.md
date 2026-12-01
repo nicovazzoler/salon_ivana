@@ -49,10 +49,10 @@ static/
                  período de la pantalla, en semanas enteras de sábado a viernes.
                  Los colores son `--serie-1..4` de tokens.css, validados para
                  daltonismo en los dos temas: una por persona y nunca más de cuatro
-  js/senas.js    Tomar una seña y listarlas. El formulario se usa en depilación,
-                 que es donde se toman; la ficha del cliente solo las lista. El
-                 CSS vive en components.css: estando en una sola pantalla, en la
-                 otra salía sin estilo
+  js/senas.js    Tomar una seña y listarlas. El formulario lo usan Facturar
+                 (peluquería), Depilación y la ficha, que pide de qué negocio es.
+                 El CSS vive en components.css: estando en una sola pantalla, en
+                 las otras salía sin estilo
   depilacion.html Depilación entera: tres solapas —cobrar, la sesión en curso
                  con su reparto y su cierre, y el historial, que es la lista de
                  sesiones con los tickets de cada una adentro—. El reparto lo
@@ -503,21 +503,26 @@ el papel saldría distinto. Es al revés que el catálogo de peluquería, que se
 carga en efectivo.
 
 **La seña es plata de la clienta, no un pago de un ticket.** Se toma sin
-comprobante y entra a la caja del día en que se cobra. Desde la pantalla de
-depilación, que es donde se señan los trabajos, y desde la ficha de la clienta,
-que es donde se la pide cuando llama por teléfono. Las dos dibujan el mismo
-formulario (`panelSena()` en `senas.js`). La lista que se ve en depilación es la
-de TODAS las señas sin usar, no la de la clienta que se está facturando: es el
-pizarrón de lo que el local debe trabajo, y la que viene hoy puede no ser la que
-señó ayer.
+comprobante y entra a la caja del día en que se cobra. Desde Facturar, con
+"+ Seña" al lado del cliente; desde la pantalla de depilación, y desde la ficha
+de la clienta, que es donde se la pide cuando llama por teléfono. Las tres
+dibujan el mismo formulario (`panelSena()` en `senas.js`). La lista que se ve en
+depilación es la de TODAS las señas de depilación sin usar, no la de la clienta
+que se está facturando: es el pizarrón de lo que el local debe trabajo, y la que
+viene hoy puede no ser la que señó ayer.
 
-**La seña es de DEPILACIÓN y solo salda depilación.** Es donde se señan los
-turnos: puesta en un ticket de peluquería le gasta a la clienta, en un corte, la
-plata que había dejado para la jornada de dentro de un mes. El freno está en
-`_aplicar_senas()`, que no toca un comprobante sin `depilacion`, y el endpoint
-contesta 400; Facturar directamente ni las pide. Como la seña no es de ninguna
-sesión —la tabla no tiene `sesion_id`—, **la que no se usa queda libre para la
-jornada que venga**, que es justo para lo que se toma.
+**Cada seña es de UN negocio y salda solo ese** (`senas.negocio`: `pelu` o
+`depi`). Una de depilación puesta en un corte le gasta a la clienta la plata que
+había dejado para la jornada de dentro de un mes, y al revés. Facturar toma y
+aplica las de peluquería; Depilación, las suyas; la ficha pregunta de cuál es, sin
+nada elegido de entrada: una seña en el negocio equivocado no salda nunca. El
+freno está en `_aplicar_senas()`, que busca las libres del negocio del ticket
+(`negocio_de()`). Las de antes eran todas de depilación —la migración marca
+`pelu` solo las que ya se habían usado en un ticket de peluquería—. Y nació por
+un error de verdad: una clienta dejó $45.000 para peluquería, no había dónde
+anotarlo y quedó como seña de depilación. Como la seña no es de ninguna sesión
+—la tabla no tiene `sesion_id`—, **la que no se usa queda libre para la próxima
+vez**, que es justo para lo que se toma.
 
 **Y no entra en el reparto.** La base son las líneas facturadas, no los pagos:
 una seña es trabajo que todavía no se hizo. Cuando la clienta viene, esa sesión
@@ -797,7 +802,7 @@ No alcanza con que compile. Lo que se usa acá, de menor a mayor:
 pytest tests/test_plata.py           # la aritmética de plata del backend
 pytest tests/test_backup.py          # que el backup JSON vuelva entero al restaurarlo
 pytest tests/test_anulaciones.py     # quién puede anular plata y qué queda escrito
-pytest tests/test_cobro_repetido.py  # que un cobro reintentado no cobre dos veces
+pytest tests/test_cobro_repetido.py  # que un cobro reintentado no cobre dos veces, y la seña de cada negocio
 pytest tests/test_reparto.py         # que el reparto de depilación cuente la seña como entró
 pytest tests/test_sueldos_valores.py # valor hora de cada una, comisión de cada servicio y los códigos
 pytest tests/test_sueldos_horario.py # el horario en tandas y la duración del catálogo

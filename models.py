@@ -413,6 +413,8 @@ class Sena(Base):
     # En efectivo y cobrada con el 10% menos: vale lo que se le dijo, no lo que
     # entró. Solo las de antes: la seña en efectivo se cobra entera.
     con_descuento = Column(Boolean, default=False)
+    # "pelu" o "depi": cada una salda solo los tickets de su negocio.
+    negocio = Column(String, default="depi")
     alias = Column(String)
     notas = Column(String)
     comprobante_id = Column(Integer, ForeignKey("comprobantes.id"))   # NULL = sin usar

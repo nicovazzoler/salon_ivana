@@ -51,7 +51,9 @@
           <div id="cliDrop" class="cli-drop" style="display:none;"></div>
           <div id="notaCliente" class="nota-cliente" style="display:none;"></div>
         </div>
+        <button type="button" class="b-out btn-mini" id="btnSena">+ Seña</button>
       </div>
+      <div id="panelSena"></div>
       <div class="fila">
         <label>Atendió <span id="reqPeluquero" style="color:var(--danger); display:none;">*</span></label>
         <select id="peluquero" style="flex:1;"></select>
@@ -128,6 +130,8 @@
       <div class="totales" id="totales">
         <div class="tot-row tot-cab"><span class="lbl"></span><span>Lista</span><span>C/desc.</span></div>
         <div class="tot-row"><span class="lbl">Subtotal</span><span id="subtotal">$0</span><span class="v2" id="subtotal2"></span></div>
+        <div class="tot-row tot-sena" id="rowSena" style="display:none;"><span class="lbl">Seña</span><span id="senaMonto">$0</span><span class="v2"></span></div>
+        <div class="tot-row" id="rowSubSena" style="display:none;"><span class="lbl">Subtotal</span><span id="subSenaMonto">$0</span><span class="v2"></span></div>
         <div class="tot-row tot-desc" id="rowDescEfvo" style="display:none;"><span class="lbl" id="descEfvoLabel">Descuento</span><span id="descEfvoMonto">$0</span><span class="v2"></span></div>
         <div class="tot-row" id="rowSubEfvo" style="display:none;"><span class="lbl">Subtotal</span><span id="subEfvoMonto">$0</span><span class="v2" id="subEfvoMonto2"></span></div>
         <div class="tot-row tot-desc" id="rowDescCat" style="display:none;"><span class="lbl" id="descCatLabel">Descuento</span><span id="descCatMonto">$0</span><span class="v2" id="descCatMonto2"></span></div>
@@ -234,5 +238,6 @@
 <script src="/static/auth.js"></script>
 <script src="/static/escpos.js"></script>
 <script src="/static/js/listas.js"></script>
+<script src="/static/js/senas.js"></script>
 <script src="/static/js/facturar.js"></script>
 </body></html>

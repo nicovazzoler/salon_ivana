@@ -268,6 +268,15 @@ def migrar():
         if "con_descuento" not in [c["name"] for c in insp.get_columns("senas")]:
             with engine.begin() as con:
                 con.execute(text("ALTER TABLE senas ADD COLUMN con_descuento BOOLEAN"))
+        if "negocio" not in [c["name"] for c in insp.get_columns("senas")]:
+            with engine.begin() as con:
+                con.execute(text("ALTER TABLE senas ADD COLUMN negocio VARCHAR"))
+        # Solo las que no tienen: las de antes eran todas de depilación, salvo
+        # las que ya se usaron en un ticket de peluquería.
+        with engine.begin() as con:
+            con.execute(text("UPDATE senas SET negocio = 'pelu' WHERE negocio IS NULL AND comprobante_id IN "
+                             "(SELECT id FROM comprobantes WHERE depilacion = FALSE)"))
+            con.execute(text("UPDATE senas SET negocio = 'depi' WHERE negocio IS NULL"))
 
 migrar()
 
@@ -512,6 +521,7 @@ class SenaIn(BaseModel):
     # descuento. `monto` queda para la API vieja.
     cliente_id: int; monto: int | None = None; valor: int | None = None
     forma_pago: str = "Efectivo"; alias: str | None = None; notas: str | None = None
+    negocio: str = "depi"                 # "pelu" o "depi"
 class TurnoIn(BaseModel):
     fecha: str | None = None; hora: str; cliente: str; cliente_id: int | None = None; servicio: str; peluquero: str | None = None; notas: str | None = None
     duracion_min: int = 30
@@ -1021,7 +1031,8 @@ def forma_comprobante(db, comp, pagos_precargados=None) -> str:
                                                _pago_cuenta()).all())
     if not pagos:
         return "A cuenta"
-    formas = {p.forma_pago for p in pagos}     # set: descarta repetidos
+    # La seña ya entró antes: seña más efectivo es un cobro en efectivo, no un mixto.
+    formas = {p.forma_pago for p in pagos if not p.sena_id} or {"Seña"}
     if len(formas) == 1:
         return next(iter(formas))              # "Efectivo" o "Transferencia"
     return "Pago mixto"
@@ -3560,8 +3571,8 @@ def _no_es_sena(nombre: str):
     peluquería con otro nombre. Por palabra y no el nombre entero: "Seña turno".
     """
     if re.search(r"\bsenas?\b", _plano(nombre)):
-        raise HTTPException(400, "La seña no es un ítem: las señas son de depilación y se "
-                                 "toman con \"+ Agregar seña\" en esa pantalla.")
+        raise HTTPException(400, "La seña no es un ítem: se toma con \"+ Seña\" en Facturar "
+                                 "o en Depilación, y se descuenta sola al cobrar.")
 
 @app.post("/api/items")
 def crear_item(item: ItemIn, user = Depends(usuario_actual), db: Session = Depends(get_db)):
@@ -4669,6 +4680,7 @@ def _sena_json(s, nombre=None, usado: int = 0, estuvo_en: list | None = None):
             "fecha": hora_argentina(s.fecha).strftime("%d/%m/%Y"),
             "hora": hora_argentina(s.fecha).strftime("%H:%M"),
             "monto": s.monto, "forma_pago": s.forma_pago, "alias": s.alias,
+            "negocio": s.negocio or "depi",
             "notas": s.notas, "usada": s.comprobante_id is not None,
             "comprobante_id": s.comprobante_id,
             # El número del ticket, no su id: el id no está escrito en ningún papel.
@@ -4684,14 +4696,18 @@ def _sena_json(s, nombre=None, usado: int = 0, estuvo_en: list | None = None):
             "parcial": bool(usado) and libre > 0,
             "estuvo_en": estuvo_en or []}
 
-def senas_libres(db, cliente_id: int):
-    """Las que todavía no se usaron. Se aplican todas juntas: si señó dos turnos,
-    las dos son plata suya y elegir cuál sería una decisión sin sentido."""
+def senas_libres(db, cliente_id: int, negocio: str):
+    """Las que todavía no se usaron, de ese negocio. Se aplican todas juntas: si
+    señó dos turnos, las dos son plata suya y elegir cuál no tiene sentido."""
     return (db.query(models.Sena)
               .filter(models.Sena.cliente_id == cliente_id,
+                      models.Sena.negocio == negocio,
                       models.Sena.comprobante_id.is_(None),
                       _no_privado(models.Sena.anulada))
               .order_by(models.Sena.fecha).all())
+
+def negocio_de(comp) -> str:
+    return "depi" if comp.depilacion else "pelu"
 
 @app.post("/api/senas")
 def crear_sena(datos: SenaIn, user = Depends(usuario_actual), db: Session = Depends(get_db)):
@@ -4701,8 +4717,10 @@ def crear_sena(datos: SenaIn, user = Depends(usuario_actual), db: Session = Depe
     forma = forma_de_pago(db, datos.forma_pago or "Efectivo")
     monto = datos.monto if datos.valor is None else datos.valor
     if not monto or monto <= 0: raise HTTPException(400, "El monto tiene que ser positivo")
+    if datos.negocio not in ("pelu", "depi"):
+        raise HTTPException(400, "Decí si la seña es de peluquería o de depilación")
     s = models.Sena(numero=siguiente_numero_sena(db), cliente_id=cli.id, monto=monto,
-                    forma_pago=forma,
+                    forma_pago=forma, negocio=datos.negocio,
                     alias=(datos.alias or "").strip() or None,
                     notas=(datos.notas or "").strip() or None,
                     usuario=user.get("usuario", "?"))
@@ -4710,11 +4728,12 @@ def crear_sena(datos: SenaIn, user = Depends(usuario_actual), db: Session = Depe
     return _sena_json(s, cli.nombre)
 
 @app.get("/api/senas")
-def listar_senas(cliente_id: int | None = None, solo_libres: bool = False,
+def listar_senas(cliente_id: int | None = None, solo_libres: bool = False, de: str | None = None,
                  _ = Depends(usuario_actual), db: Session = Depends(get_db)):
     q = db.query(models.Sena, models.Cliente.nombre).join(
         models.Cliente, models.Cliente.id == models.Sena.cliente_id)
     if cliente_id: q = q.filter(models.Sena.cliente_id == cliente_id)
+    if de: q = q.filter(models.Sena.negocio == de)
     if solo_libres:
         q = q.filter(models.Sena.comprobante_id.is_(None), _no_privado(models.Sena.anulada))
     filas = q.order_by(models.Sena.fecha.desc()).limit(300).all()
@@ -4791,13 +4810,11 @@ def sena_saldado(sena, comp, saldo: int, libre: int | None = None) -> tuple[int,
 def _aplicar_senas(db, comp) -> tuple[int, int]:
     """Usa las señas libres del cliente como abono. No hace commit.
 
-    Solo en depilación, que es donde se señan los turnos: puesta en un ticket de
-    peluquería le gasta a la clienta la plata de la jornada que viene. Separado
-    del endpoint porque el cobro de depilación va en el mismo pedido que lo crea.
+    Solo las del negocio del ticket: una de depilación puesta en un corte le gasta
+    a la clienta la plata de la jornada que viene, y al revés.
     """
-    if not comp.depilacion: return 0, 0
     aplicadas, total = 0, 0
-    libres = senas_libres(db, comp.cliente_id)
+    libres = senas_libres(db, comp.cliente_id, negocio_de(comp))
     usado = usado_de_senas(db, [s.id for s in libres])
     for s in libres:
         saldo = estado_comprobante(db, comp)["saldo"]
@@ -4825,9 +4842,7 @@ def aplicar_senas(comp_id: int, _ = Depends(usuario_actual), db: Session = Depen
     if not comp or not comp.activo: raise HTTPException(404, "Comprobante no existe")
     if comp.tipo != "ticket": raise HTTPException(400, "Solo se cobran tickets, no presupuestos")
     if not comp.cliente_id: raise HTTPException(400, "El comprobante no tiene cliente registrado")
-    if not comp.depilacion:
-        raise HTTPException(400, "Las señas se usan solo en depilación")
-    if not senas_libres(db, comp.cliente_id):
+    if not senas_libres(db, comp.cliente_id, negocio_de(comp)):
         raise HTTPException(400, "Esa clienta no tiene señas sin usar")
     aplicadas, total = _aplicar_senas(db, comp)
     db.commit()
@@ -5829,6 +5844,7 @@ def armar_backup(db) -> dict:
         "senas": [
             {"id": x.id, "numero": x.numero, "cliente_id": x.cliente_id, "fecha": _iso_utc(x.fecha),
              "monto": x.monto, "forma_pago": x.forma_pago, "con_descuento": bool(x.con_descuento),
+             "negocio": x.negocio,
              "alias": x.alias, "notas": x.notas, "comprobante_id": x.comprobante_id,
              "anulada": x.anulada, "usuario": x.usuario,
              "anulado_por": x.anulado_por, "anulado_motivo": x.anulado_motivo,

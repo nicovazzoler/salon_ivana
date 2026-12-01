@@ -286,6 +286,8 @@
   .extra-linea .mt{ font-weight:var(--fw-bold); font-variant-numeric:tabular-nums; }
   .extra-linea .quitar{ padding:4px 8px; }
   .tot-extras{ color:var(--text-titulo); }
+  /* La seña es plata a favor: el verde con el que se lee en Depilación. */
+  .tot-sena{ color:var(--success); }
 
   /* ----- Caja de egresos ----- */
   .caja-egreso summary{

@@ -1,8 +1,8 @@
 /* Señas: plata que la clienta deja adelantada, sin atarla a ningún ticket.
 
-   Son de DEPILACIÓN y solo saldan depilación. Un solo dibujante para las dos
-   pantallas que las toman. La plata entra a la caja el día que se cobra la
-   seña; al aplicarla a un ticket, ese abono salda la cuenta y nada más. */
+   Cada una es de peluquería o de depilación y salda solo lo de su negocio. Un
+   solo dibujante para las pantallas que las toman. La plata entra a la caja el
+   día que se cobra la seña; al aplicarla, ese abono salda la cuenta y nada más. */
 
 const _escSena = s => String(s ?? "").replace(/[&<>"']/g,
   c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -28,8 +28,11 @@ async function formasParaSena(){
    pantalla refresca lo suyo sin que este archivo sepa cómo. Cuánto tapa de una
    factura se calcula al facturar, no acá. */
 const MONTOS_SENA = [5000, 10000, 15000];
+const NEGOCIOS_SENA = { pelu: "Peluquería", depi: "Depilación" };
 
-function panelSena(clienteId, nombre, alGuardar){
+/* `negocio` lo pone la pantalla que ya lo sabe; sin él (la ficha) se elige, y sin
+   elegir no se guarda: una seña en el negocio equivocado no salda nunca. */
+function panelSena(clienteId, nombre, alGuardar, negocio){
   const pan = document.createElement("div");
   pan.className = "panel-sena";
   // Sin clienta puesta, el formulario la pide: la seña se toma de la pantalla
@@ -47,6 +50,9 @@ function panelSena(clienteId, nombre, alGuardar){
       <div class="campo"><label>De cuánto es</label>
         <input type="number" class="sMonto" min="1" inputmode="numeric" placeholder="0"></div>
       <div class="campo"><label>Con qué paga</label><select class="sForma"></select></div>
+      ${negocio ? "" : `<div class="campo"><label>Para</label><div class="montos sNegocio">${
+        Object.entries(NEGOCIOS_SENA).map(([k, v]) =>
+          `<button type="button" class="b-out btn-mini" data-negocio="${k}">${v}</button>`).join("")}</div></div>`}
     </div>
     <div class="montos">${MONTOS_SENA.map(m =>
       `<button type="button" class="b-out btn-mini sTipico" data-m="${m}">${_plataSena(m)}</button>`).join("")}</div>
@@ -63,6 +69,11 @@ function panelSena(clienteId, nombre, alGuardar){
   // La seña no tiene descuento: en efectivo o por transferencia, entra entera.
   const valor = () => parseInt(pan.querySelector(".sMonto").value, 10) || 0;
 
+  let elegidoNegocio = negocio || null;
+  pan.querySelectorAll("[data-negocio]").forEach(b => b.onclick = () => {
+    elegidoNegocio = b.dataset.negocio;
+    pan.querySelectorAll("[data-negocio]").forEach(x => x.classList.toggle("on", x === b));
+  });
   pan.querySelector(".sCancelar").onclick = () => pan.remove();
   pan.querySelectorAll(".sTipico").forEach(b => {
     b.onclick = () => { pan.querySelector(".sMonto").value = b.dataset.m; };
@@ -96,6 +107,7 @@ function panelSena(clienteId, nombre, alGuardar){
   pan.querySelector(".sGuardar").onclick = async () => {
     const v = valor();
     if(v <= 0){ toast("Poné de cuánto es la seña"); pan.querySelector(".sMonto").focus(); return; }
+    if(!elegidoNegocio){ toast("Elegí si es de peluquería o de depilación"); return; }
     if(eligeCliente && !elegido){
       // Tipeó un nombre y no lo eligió de la lista: si existe tal cual es esa,
       // y si no se pregunta antes de crearla. Una seña a nombre de una clienta
@@ -116,7 +128,7 @@ function panelSena(clienteId, nombre, alGuardar){
     // Se guarda lo que ENTRÓ, no el valor: de eso depende el arqueo. Lo que
     // vale contra una factura lo calcula el backend al aplicarla.
     const r = await authFetch("/api/senas", {method:"POST", headers:{"Content-Type":"application/json"},
-      body: JSON.stringify({cliente_id: elegido, valor: v,
+      body: JSON.stringify({cliente_id: elegido, valor: v, negocio: elegidoNegocio,
                             forma_pago: pan.querySelector(".sForma").value})});
     if(!r.ok){ toast((await r.json().catch(()=>({}))).detail || "No se pudo"); return; }
     const s = await r.json();
@@ -156,7 +168,7 @@ function pintarSenas(cont, senas, alAnular, todas){
     fila.innerHTML = `
       <div>
         <b>${_plataSena(s.valor_total)}</b>
-        <span class="det">N-${String(s.numero || 0).padStart(5,"0")} · ${s.fecha} · ${_escSena(s.forma_pago || "")}${
+        <span class="det">N-${String(s.numero || 0).padStart(5,"0")} · ${NEGOCIOS_SENA[s.negocio] || ""} · ${s.fecha} · ${_escSena(s.forma_pago || "")}${
           s.valor_total !== s.monto ? ` (entraron ${_plataSena(s.monto)})` : ""}${
           s.notas ? " · " + _escSena(s.notas) : ""}</span>
       </div>
