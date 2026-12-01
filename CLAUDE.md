@@ -653,7 +653,8 @@ pantalla solo deja de ofrecer el botón.
 **La seña no es un ítem del catálogo.** Cargada como ítem SUMA al ticket en vez de
 descontar, y después la seña de verdad descuenta aparte: pasó, y al cliente se le
 cobraron $4.500 de más. Por eso `_no_es_sena()` rebota el ítem que se llame así,
-al crearlo y al renombrarlo.
+al crearlo y al renombrarlo, y también la línea a mano o el extra de un ticket con
+esa palabra en el nombre: es un cobro de peluquería con otro nombre.
 
 **Los extras no los toca ningún descuento.** Entran al final, después de todo.
 

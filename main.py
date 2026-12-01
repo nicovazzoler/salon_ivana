@@ -3554,15 +3554,14 @@ def proximo_turno(cliente_id: int, _ = Depends(usuario_actual), db: Session = De
 
 # ---------- catalogo (admin: dueña y empleado) ----------
 def _no_es_sena(nombre: str):
-    """Una seña no es un ítem del catálogo.
+    """Una seña no es un ítem, ni del catálogo ni suelto en un ticket.
 
-    Cargada como ítem SUMA al ticket en vez de descontar, y después la seña de
-    verdad descuenta aparte. Se toma con "+ Agregar seña", que es lo que la deja
-    como plata a favor.
+    Cargada como ítem SUMA al ticket en vez de descontar: es un cobro de
+    peluquería con otro nombre. Por palabra y no el nombre entero: "Seña turno".
     """
-    if _plano(nombre).strip().rstrip("s") == "sena":
-        raise HTTPException(400, "La seña no es un ítem: cargá el trabajo que se hizo y "
-                                 "tomá la seña con \"+ Agregar seña\", que la descuenta.")
+    if re.search(r"\bsenas?\b", _plano(nombre)):
+        raise HTTPException(400, "La seña no es un ítem: las señas son de depilación y se "
+                                 "toman con \"+ Agregar seña\" en esa pantalla.")
 
 @app.post("/api/items")
 def crear_item(item: ItemIn, user = Depends(usuario_actual), db: Session = Depends(get_db)):
@@ -3992,6 +3991,9 @@ def crear_comprobante(c: ComprobanteIn, user = Depends(usuario_actual), db: Sess
     if ya: return _repetido(db, ya, c)
     if c.tipo not in ("ticket", "presupuesto"): raise HTTPException(400, "Tipo inválido")
     if not c.lineas: raise HTTPException(400, "El comprobante no tiene líneas")
+    for ln in c.lineas:
+        if not ln.item_id: _no_es_sena(ln.nombre)
+    for ex in c.extras: _no_es_sena(ex.concepto)
     nombre_cli = None
     if c.cliente_id:
         cli = db.get(models.Cliente, c.cliente_id)

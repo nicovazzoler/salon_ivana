@@ -361,11 +361,16 @@ function renderExtras(){
   });
 }
 
+// Cargada acá, una seña SUMA al ticket: es un cobro de peluquería con otro nombre.
+const esSena = t => /\bsenas?\b/.test(sinAcentos(t));
+const NO_ES_SENA = "La seña no es un ítem: las señas se toman en Depilación";
+
 function agregarExtra(){
   const concepto=$("#exConcepto").value.trim();
   const monto=parseInt($("#exMonto").value)||0;
   if(!concepto){ toast("Poné un concepto"); return; }
   if(monto<=0){ toast("El monto tiene que ser mayor a 0"); return; }
+  if(esSena(concepto)){ toast(NO_ES_SENA); return; }
   EXTRAS.push({concepto, monto});
   $("#exConcepto").value=""; $("#exMonto").value="";
   renderExtras(); actualizarTotales(); guardarBorrador();
@@ -448,6 +453,7 @@ const calcularTransfer = precioEfvo => Math.ceil((precioEfvo||0) * 1.1111 / 100)
 function guardarItemExtra(l){
   l.nombre = (l.nombre || "").trim();
   if(l.nombre === "" || !(l.precio > 0)){ toast("Completá nombre y precio del ítem"); return; }
+  if(esSena(l.nombre)){ toast(NO_ES_SENA); return; }
   l.precioEditado = true;
   l.editando = false;
   renderTicket();

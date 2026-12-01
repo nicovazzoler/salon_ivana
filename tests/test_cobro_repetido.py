@@ -356,3 +356,20 @@ def test_reintento_a_cuenta_con_la_misma_deja_es_el_mismo(db, api):
     a = api.post("/api/comprobantes", json=pedido)
     b = api.post("/api/comprobantes", json=pedido)
     assert a.json()["id"] == b.json()["id"] and cuantos(db, models.Pago) == 1
+
+
+@pytest.mark.parametrize("nombre", ["Seña", "seña turno", "SEÑAS"])
+def test_una_sena_no_se_cobra_como_item_suelto(db, api, nombre):
+    """Como línea suelta o como extra, sumaría al ticket: un cobro de peluquería con otro nombre."""
+    suelto = {"tipo": "ticket", "cliente_nombre": "Mostrador", "forma_pago": "efectivo",
+              "lineas": [{"item_id": None, "nombre": nombre, "cantidad": 1, "precio_custom": 45000}]}
+    assert api.post("/api/comprobantes", json=suelto).status_code == 400
+    extra = ticket(un_item(db), extras=[{"concepto": nombre, "monto": 45000}])
+    assert api.post("/api/comprobantes", json=extra).status_code == 400
+    assert cuantos(db, models.Comprobante) == 0
+
+
+def test_senal_no_es_sena(db, api):
+    suelto = {"tipo": "ticket", "cliente_nombre": "Mostrador", "forma_pago": "efectivo",
+              "lineas": [{"item_id": None, "nombre": "Señal de ajuste", "cantidad": 1, "precio_custom": 1000}]}
+    assert api.post("/api/comprobantes", json=suelto).status_code == 200
