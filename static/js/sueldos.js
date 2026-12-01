@@ -128,9 +128,13 @@ function filasDuena(){
 function pintarDuena(){
   const filas = filasDuena(), elegidas = filas.filter(f => f.marcada && !RECIEN[f.e.id]);
   const debe = filas.reduce((a, f) => a + Math.max(f.r.total, 0), 0);
+  // Desde el período más viejo sin pagar, que es de donde viene lo que se debe.
+  const inicios = filas.filter(f => f.hay && f.r.inicio <= f.r.hasta).map(f => f.r.inicio).sort();
+  const debeRot = inicios.length ? `Se debe del ${diaCorto(inicios[0]).toLowerCase()} a hoy`
+                : "Nada pendiente";
   $("#cardPagar").innerHTML = `
     <div class="card-head con-datos"><div class="titulo"><h2>Pagar sueldos</h2></div>
-      <div class="kpis"><div class="kpi"><span class="lbl">Se debe hasta hoy</span>
+      <div class="kpis"><div class="kpi"><span class="lbl">${debeRot}</span>
         <span class="val">${fmt(debe)}</span></div></div></div>
     ${filas.length ? `<div class="pagos">
       <div class="pcab"><span><input type="checkbox" id="todas" aria-label="Marcar todas"></span><span>Empleada</span>
