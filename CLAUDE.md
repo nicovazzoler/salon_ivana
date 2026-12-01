@@ -45,7 +45,8 @@ static/
   js/generales.js Los dos números de la depilación (el pago a la ayudante y
                  quién lleva las sesiones) y el corte de los sueldos, que se
                  tocan desde Admin. El CSS, en components.css
-  js/registro.js Horas y trabajos de cada una por semana, el gráfico de Admin.
+  js/registro.js Horas y trabajos de cada una por semana, en Reportes: sigue el
+                 período de la pantalla, en semanas enteras de sábado a viernes.
                  Los colores son `--serie-1..4` de tokens.css, validados para
                  daltonismo en los dos temas: una por persona y nunca más de cuatro
   js/senas.js    Tomar una seña y listarlas. El formulario se usa en depilación,

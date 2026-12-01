@@ -167,6 +167,39 @@
   /* En pantalla chica la tabla no entra: que scrollee ELLA, no la página entera */
   #reg{ overflow-x:auto; }
   #reg table{ min-width:640px; }
+  /* ===== Horas y trabajos: dos gráficos de barras apiladas y la tabla ===== */
+  .ht-filtros{ display:flex; flex-wrap:wrap; gap:8px; margin:0 0 var(--sp-4); }
+  .ht-chip{ padding:7px 14px; border-radius:999px; background:var(--bg-tile); color:var(--text);
+                      font-size:var(--fs-base); font-weight:var(--fw-bold); }
+  .ht-chip:hover{ background:var(--bg-tile-hover); color:var(--text-titulo); }
+  .ht-chip.on{ background:var(--bg-elegido); color:var(--text-marca); box-shadow:inset 0 0 0 1.5px var(--border-marca); }
+  .ht-leyenda{ display:flex; flex-wrap:wrap; gap:6px 16px; font-size:var(--fs-sm); color:var(--text-suave); margin:0 0 var(--sp-4); }
+  .ht-leyenda i, .ht-tabla td i, .ht-tip i{ display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:6px; vertical-align:-1px; }
+  .ht-graficos{ display:grid; grid-template-columns:1fr 1fr; gap:28px; }
+  @media (max-width:760px){ .ht-graficos{ grid-template-columns:1fr; } }
+  .ht-graf h3{ margin:0 0 2px; font-size:var(--fs-lg); }
+  .ht-graf .sub{ font-size:var(--fs-sm); color:var(--text-tenue); margin-bottom:8px; }
+  .ht-graf svg{ width:100%; height:auto; display:block; overflow:visible; }
+  .ht-graf .eje{ fill:var(--text-tenue); font-size:12px; font-family:var(--font-texto); }
+  .ht-graf .grilla{ stroke:var(--border-sutil); stroke-width:1; }
+  .ht-graf .base{ stroke:var(--border); stroke-width:1; }
+  .ht-graf .col-hit{ fill:transparent; }
+  .ht-graf .col-hit:hover{ fill:var(--acento-bg); }
+  .ht-tip{ position:fixed; z-index:var(--z-cartel); pointer-events:none; background:var(--bg-elevado); color:var(--text);
+        border-radius:10px; padding:8px 12px; box-shadow:var(--sombra-elevada), 0 0 0 1px var(--border-sutil);
+        font-size:var(--fs-sm); min-width:160px; }
+  .ht-tip b{ display:block; color:var(--text-titulo); margin-bottom:4px; }
+  .ht-tip .t{ display:flex; gap:10px; align-items:center; }
+  .ht-tip .t span:last-child{ margin-left:auto; font-variant-numeric:tabular-nums; color:var(--text-titulo); }
+  .ht-tabla{ width:100%; margin-top:22px; border-collapse:collapse; font-size:var(--fs-base); }
+  .ht-tabla th{ text-align:right; font-size:var(--fs-xs); text-transform:uppercase; letter-spacing:.05em; color:var(--text-tenue);
+                 padding:8px 6px; border-bottom:1px solid var(--border-sutil); font-weight:var(--fw-bold); }
+  .ht-tabla th:first-child, .ht-tabla td:first-child{ text-align:left; }
+  .ht-tabla td{ text-align:right; padding:10px 6px; border-bottom:1px solid var(--border-sutil);
+                 font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .ht-tabla td:first-child b{ color:var(--text-titulo); }
+  .ht-tabla tr.tot td{ font-weight:var(--fw-bold); color:var(--text-titulo); border-bottom:0; }
+  .ht-tip[hidden]{ display:none; }
 </style>
 </head><body>
 <header>
@@ -188,6 +221,7 @@
     <a class="pill" href="#evolucion">Evolución</a>
     <a class="pill" href="#ranking">Lo más vendido</a>
     <a class="pill" href="#pagos">Formas de pago</a>
+    <a class="pill" href="#horasTrabajos">Horas y trabajos</a>
     <a class="pill" href="#deuda">Cuenta corriente</a>
     <a class="pill" href="#registro">Movimientos</a>
   </nav>
@@ -241,6 +275,12 @@
     <div class="barras" id="gPagos"></div>
   </div>
 
+  <!-- Cuánto estuvo cada una en el local y cuántos trabajos hizo, por semana. -->
+  <div class="card" id="horasTrabajos">
+    <div class="card-head"><h2>Horas y trabajos</h2></div>
+    <div id="listaHT"></div>
+  </div>
+
   <div class="card" id="deuda">
     <div class="card-head con-datos">
       <div class="titulo">
@@ -266,6 +306,7 @@
 
 </div>
 <script src="/static/auth.js"></script>
+<script src="/static/js/registro.js"></script>
 <script>
 requireDueno(); pintarNav();
 const $=s=>document.querySelector(s);
@@ -290,6 +331,7 @@ function recargarTodo(){
   loadEvolucion(state);
   loadRanking(state);
   loadReg(state);
+  panelRegistro($("#listaHT"), qbase(state));
   // loadDeuda() NO va acá: la deuda es una foto de hoy, no depende del período
 }
 

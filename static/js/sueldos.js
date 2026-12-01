@@ -1041,7 +1041,10 @@ function pintarTablaComisiones(){
   const vistos = V_ITEMS.filter(i => (!q || sinAcentos(i.nombre).includes(q))
       && (!FILTRO_C.cat || i.categoria === FILTRO_C.cat) && (!FILTRO_C.pct || enPct(i) === FILTRO_C.pct))
     .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
-  const elegidos = vistos.filter(i => ELEGIDOS.has(i.id));
+  // Lo elegido no depende del filtro: se eligen de una categoría, se pasa a otra
+  // y se siguen sumando. El % se aplica a todos, se vean o no.
+  const elegidos = V_ITEMS.filter(i => ELEGIDOS.has(i.id));
+  const ocultos = elegidos.length - vistos.filter(i => ELEGIDOS.has(i.id)).length;
   const chip = (g, v, t) => `<button class="chip${FILTRO_C[g] === v ? " on" : ""}" data-g="${g}" data-v="${esc(v)}">${esc(t)}</button>`;
   cont.innerHTML = `
     <input id="buscaServ" class="buscador" placeholder="Buscar servicio…" value="${esc(FILTRO_C.q)}">
@@ -1050,14 +1053,15 @@ function pintarTablaComisiones(){
       <span class="sep"></span>
       ${chip("pct", "", "Cualquier %")}${pcts.map(v => chip("pct", v, v === "sin" ? "Sin comisión" : v + "%")).join("")}
     </div>
-    ${elegidos.length ? `<div class="barra-c"><b>${elegidos.length} ${elegidos.length === 1 ? "elegido" : "elegidos"}</b>
+    ${elegidos.length ? `<div class="barra-c"><b>${elegidos.length} ${elegidos.length === 1 ? "elegido" : "elegidos"}${
+      ocultos ? `<span class="det"> · ${ocultos} con otro filtro</span>` : ""}</b>
       <span>Poner</span><input id="pctVarios" inputmode="numeric" placeholder="%" aria-label="Comisión para los elegidos">
       <button class="b-out" id="aplicarVarios">Aplicar</button>
       <button class="b-out" id="sacarVarios">Sin comisión</button>
       <button class="lapiz" id="soltarVarios" aria-label="Soltar los elegidos">${icono("cruz")}</button></div>` : ""}
     <div class="tabla-scroll"><table class="tabla-v">
       <thead><tr><th class="c"><input type="checkbox" id="todosServ" aria-label="Elegir los que se ven"${
-        vistos.length && elegidos.length === vistos.length ? " checked" : ""}></th>
+        vistos.length && vistos.every(i => ELEGIDOS.has(i.id)) ? " checked" : ""}></th>
         <th>Servicio</th><th class="n">Precio</th><th class="n">Comisión</th></tr></thead>
       <tbody>${vistos.map(i => `<tr${ELEGIDOS.has(i.id) ? ' class="elegido"' : ""}>
         <td class="c"><input type="checkbox" class="elige" data-id="${i.id}"${ELEGIDOS.has(i.id) ? " checked" : ""} aria-label="Elegir ${esc(i.nombre)}"></td>

@@ -34,8 +34,8 @@
 
   <nav class="indice">
     <a class="pill" href="#catalogo">Catálogo</a>
+    <a class="pill" href="#empleados" data-dueno>Empleados</a>
     <a class="pill" href="#miclave">Mi contraseña</a>
-    <a class="pill" href="#registro" data-dueno>Horas y trabajos</a>
     <a class="pill" href="#usuarios" data-dueno>Usuarios</a>
     <a class="pill" href="#backup" data-dueno>Backup</a>
   </nav>
@@ -121,43 +121,14 @@
        no, porque solo la toca la dueña y se toca cuando entra o se va alguien,
        no en medio de un cobro. -->
   <div class="card" id="empleados" data-dueno>
-    <div class="card-head">
+    <div class="card-head emp-cab">
       <h2>Empleados</h2>
+      <button class="b-out" id="btnVarias">Un horario a varias</button>
     </div>
+    <div class="emp-config" id="configEmpleados"></div>
+    <div id="barraHorario" hidden></div>
     <div id="listaEmpleados"></div>
     <div id="crearEmpleado"></div>
-
-    <!-- Unificar. Los nombres viejos se escribieron a mano durante meses y
-         quedaron "Agus", "Agustina" y "Agustina R" para la misma chica. Es una
-         limpieza de una vez, no algo de todos los días, así que va abajo y
-         aparte de la lista. -->
-    <div class="sub-h" style="margin-top:var(--sp-4);">Unificar dos nombres</div>
-    <p class="muted" style="margin:0 0 var(--sp-2);">Todo lo del que sacás pasa
-       al otro. No se puede deshacer.</p>
-    <div class="fila fila-agregar" id="fusionEmpleados">
-      <div><label for="fusOrigen">Sacar</label><select id="fusOrigen"></select></div>
-      <div><label for="fusDestino">y pasarlo a</label><select id="fusDestino"></select></div>
-      <button class="b-tinta" id="btnFusion">Unificar</button>
-    </div>
-  </div>
-
-  <!-- El horario de siempre, de todas juntas. Aparte de la lista porque es la
-       única cosa de empleados que se entiende mejor mirando a todas a la vez:
-       quién abre el sábado o a qué hora hay una sola persona no se puede
-       contestar abriendo panel por panel. El día suelto sigue en la agenda. -->
-  <div class="card" id="horarios" data-dueno>
-    <div class="card-head">
-      <h2>Horarios</h2>
-      <p>Un día suelto se carga desde la agenda, no acá.</p>
-    </div>
-    <div id="barraHorario"></div>
-    <div id="grillaHorario"></div>
-  </div>
-
-  <!-- Cuánto estuvo cada una en el local y cuántos trabajos hizo, semana a semana. -->
-  <div class="card" id="registro" data-dueno>
-    <div class="card-head"><h2>Horas y trabajos</h2></div>
-    <div id="listaRegistro"></div>
   </div>
 
   <!-- La lista se dibuja para LEERSE: quién entra y con qué rol. Los campos
@@ -187,7 +158,6 @@
 <script src="/static/auth.js"></script>
 <script src="/static/js/listas.js"></script>
 <script src="/static/js/generales.js"></script>
-<script src="/static/js/registro.js"></script>
 <script src="/static/js/admin.js"></script>
 </body>
 </html>
