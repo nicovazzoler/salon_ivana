@@ -423,11 +423,17 @@ que no se haya descontado todavía. Llevan `clave`, como los cobros.
 **Domingo y lunes, "Pelu cerrada"** (`DIAS_CERRADO` en `config_extra.py`). Los
 dos van juntos en un renglón con un botón por día —"Vine el domingo"— y abrir
 uno es cargarle las horas: queda abierto solo para ella y solo en Sueldos. **No
-está atado a la agenda**, que abre esos días para la depilación: un día cerrado
-propone su horario de siempre (`horario_de_siempre()`) y no el de la agenda. Y
+está atado a la agenda**, que abre esos días para la depilación. Y
 no pide horas: un trabajo hecho con la pelu cerrada se paga con su comisión sola
 y no frena el pago. Un día cerrado en el que pasó algo se dibuja como cualquier
 otro, que esconder un día con plata adentro sería perderla.
+
+**El fijo por semana** (`empleados.fijo_semanal`) es para quien cobra un monto
+y no por hora, como el que administra: se suma una vez por cada viernes del
+período, así que se cobra por semana cerrada de sábado a viernes —pagado hasta
+un jueves, esa semana queda para el pago siguiente—. Se pone en Valores y
+comisiones, va en la columna de horas de la tabla y la liquidación lo guarda en
+`total_fijo`. Con fijo, unas horas cargadas sin valor hora no frenan el pago.
 
 **No hay valores generales: el valor hora es de cada empleada y la comisión de
 cada servicio.** Se manejan en Sueldos, en la solapa "Valores y comisiones", que
@@ -439,12 +445,12 @@ la comisión se ve pero no se edita. La migración que los sacó
 (`pasar_generales()`) copió el general a cada una y a cada servicio que no tenía
 el suyo, UNA vez, así que ningún número cambió.
 
-**Las horas del día se cargan como horario**, en una o dos tandas —entré, salí,
-volví, me fui—, y no como un número de horas suelto. `horas_trabajadas` guarda
-las tandas (`desde`, `hasta`, `desde2`, `hasta2`) y los minutos, que son lo que
-se paga y lo único que tienen las filas de antes. Un día sin horas trae el
-horario de la agenda (`disponibilidad()`) para guardarlo con un toque; no se
-guarda solo, porque un día que faltó sería plata.
+**Las horas del día se cargan como horario**, de una a cuatro tandas —entré,
+salí, volví, me fui—, y no como un número de horas suelto. `horas_trabajadas`
+guarda las tandas (`desde`/`hasta` y sus pares 2, 3 y 4) y los minutos, que son
+lo que se paga y lo único que tienen las filas de antes. **Un día sin horas viene
+en blanco**, aunque tenga horario en la agenda: con el de la agenda puesto se
+guardaba de un toque sin mirar si fue así, y cada hora de más es plata.
 
 **Cuánto dura cada trabajo sale del catálogo** (`items.duracion_min`, por la
 cantidad), y la empleada corrige solo el que no fue así; cero lo vuelve a la del

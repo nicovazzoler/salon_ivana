@@ -169,6 +169,8 @@ class Empleado(Base):
     # Lo que cobra la hora. NULL = todavía no se puso, y es nullable y no 0
     # porque 0 es válido: alguien que cobra solo comisión.
     valor_hora = Column(Integer)
+    # Un monto fijo por semana de sábado a viernes, que se suma cada viernes.
+    fijo_semanal = Column(Integer)
     # El código con el que abre su sueldo, con hash y sal como las contraseñas:
     # la base entera se descarga en cada backup.
     pin_salt = Column(String)
@@ -466,6 +468,7 @@ class Liquidacion(Base):
     # Adelantos y productos que se restaron. `total` es lo que se le pagó:
     # comisiones + horas − descuentos.
     descuentos = Column(Integer)
+    total_fijo = Column(Integer)            # lo del fijo por semana, si cobra uno
     # El segundo egreso de un pago mixto: uno por forma, que el arqueo suma por forma.
     egreso2_id = Column(Integer, ForeignKey("egresos.id"))
     # El egreso que sale de este cierre, anotado solo: a mano, el día que se
@@ -532,6 +535,10 @@ class HoraTrabajada(Base):
     hasta = Column(String)
     desde2 = Column(String)
     hasta2 = Column(String)
+    desde3 = Column(String)
+    hasta3 = Column(String)
+    desde4 = Column(String)
+    hasta4 = Column(String)
     # Marcado "no vine": sin horas y sin trabajos, pero dicho. Un día en blanco
     # puede ser que todavía no lo cargó.
     falta = Column(Boolean, default=False)

@@ -46,7 +46,7 @@ ORDEN = [
                                   "direccion", "dni", "activo"], ["creado"]),
     ("formas_pago", models.FormaPago, ["id", "nombre", "activo"], []),
     ("empleados", models.Empleado, ["id", "nombre", "activo", "pin_salt", "pin_hash",
-                                    "codigo", "valor_hora", "cobra_sueldo"], []),
+                                    "codigo", "valor_hora", "cobra_sueldo", "fijo_semanal"], []),
     # Antes que egresos, comprobantes y liquidaciones, que la apuntan.
     ("sesiones_depilacion", models.SesionDepilacion,
      ["id", "numero", "empleado_id", "reparto_efectivo", "notas"], ["abierta", "cerrada"]),
@@ -91,14 +91,15 @@ ORDEN = [
      ["id", "empleado_id", "desde", "hasta", "valor_hora", "comision_pct",
       "minutos_total", "minutos_comision", "minutos_pagados",
       "total_comisiones", "total_horas", "total", "notas", "egreso_id", "parcial",
-      "depilacion", "recaudado", "gastos", "sesion_id", "descuentos", "egreso2_id"], ["cerrada"]),
+      "depilacion", "recaudado", "gastos", "sesion_id", "descuentos", "egreso2_id",
+      "total_fijo"], ["cerrada"]),
     ("movimientos_sueldo", models.MovimientoSueldo,
      ["id", "empleado_id", "tipo", "fecha", "monto", "forma_pago", "efectivo", "egreso_id",
       "egreso2_id", "item_id", "nombre", "cantidad", "precio_lista", "liquidacion_id", "usuario",
       "clave", "anulado", "anulado_por", "anulado_motivo"], ["creado", "anulado_en"]),
     ("horas_trabajadas", models.HoraTrabajada,
-     ["id", "empleado_id", "fecha", "minutos", "desde", "hasta", "desde2", "hasta2", "falta",
-      "liquidacion_id"], ["cargado"]),
+     ["id", "empleado_id", "fecha", "minutos", "desde", "hasta", "desde2", "hasta2",
+      "desde3", "hasta3", "desde4", "hasta4", "falta", "liquidacion_id"], ["cargado"]),
 ]
 
 # Tablas que viven anidadas adentro de otra en el JSON.

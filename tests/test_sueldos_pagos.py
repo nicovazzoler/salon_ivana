@@ -246,3 +246,30 @@ def test_el_periodo_dice_desde_cuando_corre(db, api):
     assert pagar(api, hoy, {"empleado_id": e.id}).status_code == 200
     r = pendiente(api, e)
     assert r["inicio"] > r["hasta"]          # al día: la pantalla dice "pagado hasta hoy"
+
+
+# --- fijo por semana ---
+
+def test_el_fijo_se_suma_cada_viernes_y_se_paga_por_semana(db, api):
+    e = carla(db)
+    assert api.put(f"/api/empleados/{e.id}", json={"fijo_semanal": 80000}).status_code == 200
+    hoy = main.hoy_argentina()
+    v = hoy - timedelta(days=(hoy.weekday() - 4) % 7)            # el último viernes vivido
+    db.add(models.Liquidacion(empleado_id=e.id, desde=(v - timedelta(days=20)).isoformat(),
+                              hasta=(v - timedelta(days=14)).isoformat(), total=0))
+    db.commit()
+    r = pendiente(api, e)
+    assert (r["semanas_fijo"], r["total_fijo"], r["total"]) == (2, 160000, 160000)
+    # Pagado hasta el jueves, la semana de ese viernes queda para el próximo pago.
+    jueves = (v - timedelta(days=1)).isoformat()
+    assert pagar(api, jueves, {"empleado_id": e.id}).status_code == 200
+    liq = db.query(models.Liquidacion).order_by(models.Liquidacion.id.desc()).first()
+    assert (liq.total_fijo, liq.total, liq.egreso.monto) == (80000, 80000, 80000)
+    assert pendiente(api, e)["total_fijo"] == 80000
+
+
+def test_el_fijo_es_de_quien_cobra_sueldo(db, api):
+    e = models.Empleado(nombre="German", activo=True, cobra_sueldo=False)
+    db.add(e); db.commit()
+    assert api.put(f"/api/empleados/{e.id}", json={"fijo_semanal": 80000}).status_code == 400
+    assert como_ella(e).put(f"/api/empleados/{e.id}", json={"fijo_semanal": 80000}).status_code == 403

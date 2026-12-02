@@ -67,7 +67,8 @@ def test_las_tandas_dan_los_minutos(db, api):
 @pytest.mark.parametrize("tandas", [
     [{"desde": "10:00", "hasta": "14:00"}, {"desde": "13:00", "hasta": "18:00"}],
     [{"desde": "14:00", "hasta": "10:00"}],
-    [{"desde": "8:00", "hasta": "9:00"}, {"desde": "10:00", "hasta": "11:00"}, {"desde": "12:00", "hasta": "13:00"}],
+    [{"desde": f"{h:02d}:00", "hasta": f"{h:02d}:30"} for h in (8, 9, 10, 11, 12)],
+    [{"desde": "09:00", "hasta": "11:00"}, {"desde": "12:00", "hasta": "13:00"}, {"desde": "12:30", "hasta": "14:00"}],
 ])
 def test_un_horario_que_no_cierra_se_rebota(db, api, tandas):
     e = carla(db)
@@ -83,13 +84,24 @@ def test_sin_tandas_es_que_no_vino(db, api):
     assert db.query(models.HoraTrabajada).count() == 0
 
 
-def test_un_dia_sin_horas_trae_el_horario_de_la_agenda(db, api):
+def test_un_dia_sin_horas_viene_en_blanco(db, api):
+    """Aunque tenga horario en la agenda: lo carga ella, no se le propone nada."""
     e, f = carla(db), dia_abierto()
     dow = main.date.fromisoformat(f).weekday()
-    db.add_all([models.HorarioEmpleado(empleado_id=e.id, dia_semana=dow, desde="14:30", hasta="19:00"),
-                models.HorarioEmpleado(empleado_id=e.id, dia_semana=dow, desde="10:00", hasta="13:30")])
+    db.add(models.HorarioEmpleado(empleado_id=e.id, dia_semana=dow, desde="10:00", hasta="19:00"))
     db.commit()
-    assert el_dia(api, e, f)["sugerido"] == [["10:00", "13:30"], ["14:30", "19:00"]]
+    d = el_dia(api, e, f)
+    assert d["tandas"] == [] and "sugerido" not in d
+
+
+def test_hasta_cuatro_tandas(db, api):
+    e, f = carla(db), dia_abierto()
+    tandas = [{"desde": "09:00", "hasta": "11:00"}, {"desde": "11:30", "hasta": "13:00"},
+              {"desde": "14:00", "hasta": "16:00"}, {"desde": "16:15", "hasta": "18:00"}]
+    r = api.put("/api/sueldos/horas", json={"empleado_id": e.id, "fecha": f, "tandas": tandas})
+    assert r.status_code == 200, r.text
+    d = el_dia(api, e, f)
+    assert d["minutos"] == 120 + 90 + 120 + 105 and len(d["tandas"]) == 4
 
 
 def test_el_trabajo_toma_la_duracion_del_catalogo(db, api):
@@ -137,16 +149,13 @@ def dia_cerrado(db, e):
     return f.isoformat()
 
 
-def test_la_pelu_cerrada_propone_el_horario_de_siempre_y_no_el_de_la_agenda(db, api):
+def test_la_pelu_cerrada_viene_cerrada_y_en_blanco(db, api):
     e = carla(db)
     f = dia_cerrado(db, e)
-    db.add_all([models.HorarioEmpleado(empleado_id=e.id, dia_semana=d, desde="10:00", hasta="19:00")
-                for d in (1, 2, 3, 4, 5)])
-    # La agenda abre ese día para depilación: Sueldos no se entera.
-    db.add(models.ExcepcionHorario(empleado_id=e.id, fecha=f, desde="09:00", hasta="13:00"))
+    db.add(models.HorarioEmpleado(empleado_id=e.id, dia_semana=2, desde="10:00", hasta="19:00"))
     db.commit()
     d = el_dia(api, e, f)
-    assert d["cerrado"] and d["sugerido"] == [["10:00", "19:00"]]
+    assert d["cerrado"] and d["tandas"] == []
 
 
 def test_un_trabajo_con_la_pelu_cerrada_no_frena_el_pago(db, api):
