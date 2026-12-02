@@ -431,9 +431,13 @@ otro, que esconder un día con plata adentro sería perderla.
 **El fijo por semana** (`empleados.fijo_semanal`) es para quien cobra un monto
 y no por hora, como el que administra: se suma una vez por cada viernes del
 período, así que se cobra por semana cerrada de sábado a viernes —pagado hasta
-un jueves, esa semana queda para el pago siguiente—. Se pone en Valores y
-comisiones, va en la columna de horas de la tabla y la liquidación lo guarda en
-`total_fijo`. Con fijo, unas horas cargadas sin valor hora no frenan el pago.
+un jueves, esa semana queda para el pago siguiente—. **Rige desde la semana en
+que se pone** (`fijo_desde`, el sábado de esa semana): calculado desde el último
+pago, ponérselo a alguien pagado hace un mes le sumaba cuatro semanas de golpe,
+encima de las horas con que ya se habían pagado. Se suma a lo demás —si además
+tiene valor hora o comisiones, cobra todo—. Se pone en Valores y comisiones, va
+en la columna de horas de la tabla y la liquidación lo guarda en `total_fijo`.
+Con fijo, unas horas cargadas sin valor hora no frenan el pago.
 
 **No hay valores generales: el valor hora es de cada empleada y la comisión de
 cada servicio.** Se manejan en Sueldos, en la solapa "Valores y comisiones", que

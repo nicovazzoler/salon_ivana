@@ -171,6 +171,7 @@ class Empleado(Base):
     valor_hora = Column(Integer)
     # Un monto fijo por semana de sábado a viernes, que se suma cada viernes.
     fijo_semanal = Column(Integer)
+    fijo_desde = Column(String)     # el sábado de la semana en que se le puso: antes no rige
     # El código con el que abre su sueldo, con hash y sal como las contraseñas:
     # la base entera se descarga en cada backup.
     pin_salt = Column(String)

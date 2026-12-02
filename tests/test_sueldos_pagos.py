@@ -255,6 +255,7 @@ def test_el_fijo_se_suma_cada_viernes_y_se_paga_por_semana(db, api):
     assert api.put(f"/api/empleados/{e.id}", json={"fijo_semanal": 80000}).status_code == 200
     hoy = main.hoy_argentina()
     v = hoy - timedelta(days=(hoy.weekday() - 4) % 7)            # el último viernes vivido
+    e.fijo_desde = (v - timedelta(days=30)).isoformat()          # como si se lo hubieran puesto hace un mes
     db.add(models.Liquidacion(empleado_id=e.id, desde=(v - timedelta(days=20)).isoformat(),
                               hasta=(v - timedelta(days=14)).isoformat(), total=0))
     db.commit()
@@ -273,3 +274,18 @@ def test_el_fijo_es_de_quien_cobra_sueldo(db, api):
     db.add(e); db.commit()
     assert api.put(f"/api/empleados/{e.id}", json={"fijo_semanal": 80000}).status_code == 400
     assert como_ella(e).put(f"/api/empleados/{e.id}", json={"fijo_semanal": 80000}).status_code == 403
+
+
+def test_poner_el_fijo_no_cobra_semanas_de_antes(db, api):
+    e = carla(db)
+    hoy = main.hoy_argentina()
+    db.add(models.Liquidacion(empleado_id=e.id, desde=(hoy - timedelta(days=60)).isoformat(),
+                              hasta=(hoy - timedelta(days=42)).isoformat(), total=0))
+    db.commit()
+    assert api.put(f"/api/empleados/{e.id}", json={"fijo_semanal": 100000}).status_code == 200
+    r = pendiente(api, e)
+    # Solo la semana en curso, y recién cuando llega su viernes.
+    assert r["semanas_fijo"] == (1 if hoy.weekday() == 4 else 0)
+    assert api.put(f"/api/empleados/{e.id}", json={"fijo_semanal": 0}).status_code == 200
+    db.expire_all()
+    assert (e.fijo_semanal, e.fijo_desde) == (None, None)

@@ -41,7 +41,7 @@ def migrar():
         ("items", [("duracion_min", "INTEGER")]),
         ("liquidaciones", [("descuentos", "INTEGER"), ("egreso2_id", "INTEGER"),
                            ("total_fijo", "INTEGER")]),
-        ("empleados", [("fijo_semanal", "INTEGER")]),
+        ("empleados", [("fijo_semanal", "INTEGER"), ("fijo_desde", "VARCHAR")]),
         ("horas_trabajadas", [("desde", "VARCHAR"), ("hasta", "VARCHAR"),
                               ("desde2", "VARCHAR"), ("hasta2", "VARCHAR"),
                               ("falta", "BOOLEAN DEFAULT FALSE"),
@@ -2133,7 +2133,9 @@ def resumen_pendiente(db, empleado, hasta: date | None = None) -> dict:
     fijo_sem = (empleado.fijo_semanal or 0) if empleado.cobra_sueldo else 0
     viernes = []
     if fijo_sem:
-        f = date.fromisoformat(max(relleno.isoformat(), arranque or ""))
+        desde_pago = (date.fromisoformat(ultimo) + timedelta(days=1)).isoformat() if ultimo else ""
+        f = date.fromisoformat(max(desde_pago, empleado.fijo_desde or "", arranque or "")
+                               or relleno.isoformat())
         while f.isoformat() <= tope:
             if f.weekday() == 4: viernes.append(f.isoformat())
             f += timedelta(days=1)
@@ -3316,7 +3318,7 @@ def editar_empleado(emp_id: int, cambios: EmpleadoEdit, _ = Depends(solo_dueno),
     if cambios.cobra_sueldo is not None:
         e.cobra_sueldo = cambios.cobra_sueldo
         # La que no cobra sueldo no tiene valor hora: no queda uno viejo dando vueltas.
-        if not e.cobra_sueldo: e.valor_hora = e.fijo_semanal = None
+        if not e.cobra_sueldo: e.valor_hora = e.fijo_semanal = e.fijo_desde = None
     if cambios.valor_hora is not None:
         if not e.cobra_sueldo:
             raise HTTPException(400, f"{e.nombre} no cobra sueldo: tildalo primero")
@@ -3328,7 +3330,11 @@ def editar_empleado(emp_id: int, cambios: EmpleadoEdit, _ = Depends(solo_dueno),
             raise HTTPException(400, f"{e.nombre} no cobra sueldo: tildalo primero")
         if not 0 <= cambios.fijo_semanal <= 100_000_000:
             raise HTTPException(400, "Ese monto no parece un número real")
+        # Rige desde la semana en que se pone: las de antes se pagaron como se pagaron.
+        if cambios.fijo_semanal and not e.fijo_semanal:
+            e.fijo_desde = ciclo_de(hoy_argentina())[0].isoformat()
         e.fijo_semanal = cambios.fijo_semanal or None
+        if not e.fijo_semanal: e.fijo_desde = None
     if cambios.activo is not None:
         e.activo = cambios.activo
     db.commit(); return {"ok": True}
@@ -5792,7 +5798,7 @@ def armar_backup(db) -> dict:
             {"id": e.id, "nombre": e.nombre, "activo": e.activo,
              "pin_salt": e.pin_salt, "pin_hash": e.pin_hash, "codigo": e.codigo,
              "valor_hora": e.valor_hora, "cobra_sueldo": bool(e.cobra_sueldo),
-             "fijo_semanal": e.fijo_semanal}
+             "fijo_semanal": e.fijo_semanal, "fijo_desde": e.fijo_desde}
             for e in db.query(models.Empleado).all()
         ],
         "liquidaciones": [
