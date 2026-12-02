@@ -424,3 +424,24 @@ def test_la_lista_de_senas_se_parte_por_negocio(db, api):
     assert [s["valor"] for s in api.get("/api/senas?de=pelu").json()] == [5000]
     assert [s["valor"] for s in api.get("/api/senas?de=depi").json()] == [7000]
     assert api.post("/api/senas", json={"cliente_id": cli.id, "valor": 5000, "negocio": "otro"}).status_code == 400
+
+
+@pytest.mark.parametrize("forma_ticket,cobra", [("efectivo", ("Efectivo", 9000)), ("transfer", ("Transferencia", 10000))])
+def test_la_sena_de_peluqueria_en_efectivo_lleva_el_10(db, api, forma_ticket, cobra):
+    item, cli = un_item(db), una_clienta(db)
+    s = api.post("/api/senas", json={"cliente_id": cli.id, "valor": 10000, "negocio": "pelu",
+                                     "forma_pago": "Efectivo"}).json()
+    # Vale $10.000 y entran $9.000, como cualquier cosa pagada en efectivo en peluquería.
+    assert (s["monto"], s["valor"], s["valor_efectivo"]) == (9000, 10000, 9000)
+    r = api.post("/api/comprobantes", json=ticket(item, cli, forma_pago=forma_ticket,
+                                                  aplicar_senas=True, cobrar=True))
+    assert r.status_code == 200, r.text
+    # El trabajo es $18.000 en efectivo o $20.000 por transferencia: la seña tapa $9.000 o $10.000.
+    assert cobros(db) == sorted([cobra, ("Seña", 9000)])
+
+
+def test_la_sena_de_depilacion_en_efectivo_entra_entera(db, api):
+    cli = una_clienta(db)
+    s = api.post("/api/senas", json={"cliente_id": cli.id, "valor": 10000, "negocio": "depi",
+                                     "forma_pago": "Efectivo"}).json()
+    assert (s["monto"], s["valor"]) == (10000, 10000)

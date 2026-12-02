@@ -4731,8 +4731,12 @@ def crear_sena(datos: SenaIn, user = Depends(usuario_actual), db: Session = Depe
     if not monto or monto <= 0: raise HTTPException(400, "El monto tiene que ser positivo")
     if datos.negocio not in ("pelu", "depi"):
         raise HTTPException(400, "Decí si la seña es de peluquería o de depilación")
+    # En peluquería la seña en efectivo lleva el 10%, como todo lo que se paga en
+    # efectivo: `valor` es lo que vale y entra el 10% menos. En depilación entra entera.
+    con_descuento = datos.negocio == "pelu" and forma == "Efectivo" and datos.valor is not None
+    if con_descuento: monto = (datos.valor * 9 + 5) // 10
     s = models.Sena(numero=siguiente_numero_sena(db), cliente_id=cli.id, monto=monto,
-                    forma_pago=forma, negocio=datos.negocio,
+                    forma_pago=forma, negocio=datos.negocio, con_descuento=con_descuento,
                     alias=(datos.alias or "").strip() or None,
                     notas=(datos.notas or "").strip() or None,
                     usuario=user.get("usuario", "?"))

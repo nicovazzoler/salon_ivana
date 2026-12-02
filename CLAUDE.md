@@ -530,12 +530,17 @@ cuenta el trabajo ENTERO —aunque parte ya estuviera pagada— y ahí se repart
 contrario le pagaría a quien lleva la sesión por un trabajo que todavía no hizo,
 y después se lo descontaría del que sí.
 
-**La seña no tiene descuento**, ni en efectivo: una seña de $5.000 son $5.000
-en el cajón y en el ticket se resta tal cual, a la par de la lista de
+**La seña de depilación no tiene descuento**, ni en efectivo: una seña de $5.000
+son $5.000 en el cajón y en el ticket se resta tal cual, a la par de la lista de
 transferencia; el 10% es solo del resto que se paga en efectivo en el
-mostrador. Las señas en efectivo de antes se cobraban con el 10% menos: llevan
-`con_descuento`, puesto UNA vez por migración, y siguen valiendo lo que se le
-dijo a la clienta (`lista_de_sena()`). Al facturarle, se aplican todas las que tenga libres y cada una deja un
+mostrador. **La de peluquería en efectivo sí lo tiene**, como todo lo que se paga
+en efectivo en peluquería: una seña de $50.000 cobra $45.000 y lleva
+`con_descuento`, así que vale $50.000 contra la lista de transferencia y $45.000
+contra la de efectivo —la clienta termina pagando lo mismo que si hubiera pagado
+todo junto en efectivo—. Lo decide `crear_sena()`, y el botón del formulario lo
+dice: "Cobrar $45.000 en efectivo". Las señas de depilación en efectivo de antes
+también se cobraban con el 10% menos: llevan `con_descuento`, puesto UNA vez por
+migración, y siguen valiendo lo que se le dijo a la clienta (`lista_de_sena()`). Al facturarle, se aplican todas las que tenga libres y cada una deja un
 abono con `sena_id`. **Ese abono no es plata del día**: ya entró. Por eso
 `plata_que_entro()` saltea los abonos con `sena_id` y suma las señas cobradas, y
 todo lo que cuenta plata por fecha —caja, reportes, el Excel, los gráficos— pasa

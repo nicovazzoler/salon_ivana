@@ -64,19 +64,30 @@ function panelSena(clienteId, nombre, alGuardar, negocio){
   formasParaSena().then(fs => {
     pan.querySelector(".sForma").innerHTML =
       fs.map(f => `<option${f === "Efectivo" ? " selected" : ""}>${_escSena(f)}</option>`).join("");
+    pintarBoton();
   });
 
-  // La seña no tiene descuento: en efectivo o por transferencia, entra entera.
-  const valor = () => parseInt(pan.querySelector(".sMonto").value, 10) || 0;
-
   let elegidoNegocio = negocio || null;
+  const valor = () => parseInt(pan.querySelector(".sMonto").value, 10) || 0;
+  // El botón dice cuánto se cobra: la de peluquería en efectivo lleva el 10%
+  // (la misma cuenta que crear_sena); la de depilación entra entera.
+  function pintarBoton(){
+    const v = valor(), forma = pan.querySelector(".sForma").value;
+    const conDesc = elegidoNegocio === "pelu" && forma === "Efectivo" && v > 0;
+    pan.querySelector(".sGuardar").textContent = conDesc
+      ? `Cobrar ${_plataSena(Math.floor((v * 9 + 5) / 10))} en efectivo` : "Tomar la seña";
+  }
+  pan.querySelector(".sMonto").addEventListener("input", pintarBoton);
+  pan.querySelector(".sForma").addEventListener("change", pintarBoton);
+
   pan.querySelectorAll("[data-negocio]").forEach(b => b.onclick = () => {
     elegidoNegocio = b.dataset.negocio;
     pan.querySelectorAll("[data-negocio]").forEach(x => x.classList.toggle("on", x === b));
+    pintarBoton();
   });
   pan.querySelector(".sCancelar").onclick = () => pan.remove();
   pan.querySelectorAll(".sTipico").forEach(b => {
-    b.onclick = () => { pan.querySelector(".sMonto").value = b.dataset.m; };
+    b.onclick = () => { pan.querySelector(".sMonto").value = b.dataset.m; pintarBoton(); };
   });
 
   if(eligeCliente){
@@ -136,7 +147,7 @@ function panelSena(clienteId, nombre, alGuardar, negocio){
     if(alGuardar) alGuardar(s);
     // El papel es opcional: la seña ya quedó registrada. Se ofrece acá y no se
     // imprime solo porque casi siempre alcanza con que esté anotada.
-    if(await confirmar(`Seña de ${_plataSena(s.monto)} anotada.\n\n¿Le imprimimos el recibo?`, { si: "Imprimir", no: "No" }))
+    if(await confirmar(`Seña de ${_plataSena(s.valor_total)} anotada.\n\n¿Le imprimimos el recibo?`, { si: "Imprimir", no: "No" }))
       location.href = `/ticket?tipo=sena&id=${s.id}`;
   };
   pan.querySelector(".sMonto").addEventListener("keydown", e => {
