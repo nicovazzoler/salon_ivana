@@ -356,3 +356,92 @@ def test_reintento_a_cuenta_con_la_misma_deja_es_el_mismo(db, api):
     a = api.post("/api/comprobantes", json=pedido)
     b = api.post("/api/comprobantes", json=pedido)
     assert a.json()["id"] == b.json()["id"] and cuantos(db, models.Pago) == 1
+
+
+@pytest.mark.parametrize("nombre", ["Seña", "seña turno", "SEÑAS"])
+def test_una_sena_no_se_cobra_como_item_suelto(db, api, nombre):
+    """Como línea suelta o como extra, sumaría al ticket: un cobro de peluquería con otro nombre."""
+    suelto = {"tipo": "ticket", "cliente_nombre": "Mostrador", "forma_pago": "efectivo",
+              "lineas": [{"item_id": None, "nombre": nombre, "cantidad": 1, "precio_custom": 45000}]}
+    assert api.post("/api/comprobantes", json=suelto).status_code == 400
+    extra = ticket(un_item(db), extras=[{"concepto": nombre, "monto": 45000}])
+    assert api.post("/api/comprobantes", json=extra).status_code == 400
+    assert cuantos(db, models.Comprobante) == 0
+
+
+def test_senal_no_es_sena(db, api):
+    suelto = {"tipo": "ticket", "cliente_nombre": "Mostrador", "forma_pago": "efectivo",
+              "lineas": [{"item_id": None, "nombre": "Señal de ajuste", "cantidad": 1, "precio_custom": 1000}]}
+    assert api.post("/api/comprobantes", json=suelto).status_code == 200
+
+
+# --- cada seña salda solo su negocio ---
+
+def una_sena(db, cli, negocio, monto=5000):
+    db.add(models.Sena(numero=1, cliente_id=cli.id, monto=monto, forma_pago="Efectivo", negocio=negocio))
+    db.commit()
+
+
+def cobros(db):
+    db.expire_all()
+    return sorted((p.forma_pago, p.monto) for p in db.query(models.Pago))
+
+
+def test_la_sena_de_peluqueria_salda_un_ticket_de_peluqueria(db, api):
+    item, cli = un_item(db), una_clienta(db)
+    una_sena(db, cli, "pelu")
+    r = api.post("/api/comprobantes", json=ticket(item, cli, aplicar_senas=True, cobrar=True))
+    assert r.status_code == 200, r.text
+    # $18.000 en efectivo menos la seña de $5.000, que en efectivo tapa $4.500.
+    assert cobros(db) == [("Efectivo", 13500), ("Seña", 5000)]
+
+
+@pytest.mark.parametrize("depilacion,negocio", [(False, "depi"), (True, "pelu")])
+def test_una_sena_no_salda_el_otro_negocio(db, api, depilacion, negocio):
+    item, cli = un_item(db, depilacion=depilacion), una_clienta(db)
+    una_sena(db, cli, negocio)
+    r = api.post("/api/comprobantes", json=ticket(item, cli, aplicar_senas=True, cobrar=True))
+    assert r.status_code == 200, r.text
+    assert cobros(db) == [("Efectivo", 18000)]
+    assert db.query(models.Sena).one().comprobante_id is None
+
+
+def test_mixto_con_sena_de_peluqueria(db, api):
+    item, cli = un_item(db), una_clienta(db)
+    una_sena(db, cli, "pelu")
+    pedido = ticket(item, cli, forma_pago="mixto", aplicar_senas=True, mixto={"efectivo": 9000})
+    r = api.post("/api/comprobantes", json=pedido)
+    assert r.status_code == 200, r.text
+    # Quedan $15.000 en transferencia: $9.000 en efectivo tapan $10.000 y el resto se transfiere.
+    assert cobros(db) == [("Efectivo", 9000), ("Seña", 5000), ("Transferencia", 5000)]
+    assert r.json()["saldo"] == 0
+
+
+def test_la_lista_de_senas_se_parte_por_negocio(db, api):
+    cli = una_clienta(db)
+    assert api.post("/api/senas", json={"cliente_id": cli.id, "valor": 5000, "negocio": "pelu"}).status_code == 200
+    assert api.post("/api/senas", json={"cliente_id": cli.id, "valor": 7000}).status_code == 200
+    assert [s["valor"] for s in api.get("/api/senas?de=pelu").json()] == [5000]
+    assert [s["valor"] for s in api.get("/api/senas?de=depi").json()] == [7000]
+    assert api.post("/api/senas", json={"cliente_id": cli.id, "valor": 5000, "negocio": "otro"}).status_code == 400
+
+
+@pytest.mark.parametrize("forma_ticket,cobra", [("efectivo", ("Efectivo", 9000)), ("transfer", ("Transferencia", 10000))])
+def test_la_sena_de_peluqueria_en_efectivo_lleva_el_10(db, api, forma_ticket, cobra):
+    item, cli = un_item(db), una_clienta(db)
+    s = api.post("/api/senas", json={"cliente_id": cli.id, "valor": 10000, "negocio": "pelu",
+                                     "forma_pago": "Efectivo"}).json()
+    # Vale $10.000 y entran $9.000, como cualquier cosa pagada en efectivo en peluquería.
+    assert (s["monto"], s["valor"], s["valor_efectivo"]) == (9000, 10000, 9000)
+    r = api.post("/api/comprobantes", json=ticket(item, cli, forma_pago=forma_ticket,
+                                                  aplicar_senas=True, cobrar=True))
+    assert r.status_code == 200, r.text
+    # El trabajo es $18.000 en efectivo o $20.000 por transferencia: la seña tapa $9.000 o $10.000.
+    assert cobros(db) == sorted([cobra, ("Seña", 9000)])
+
+
+def test_la_sena_de_depilacion_en_efectivo_entra_entera(db, api):
+    cli = una_clienta(db)
+    s = api.post("/api/senas", json={"cliente_id": cli.id, "valor": 10000, "negocio": "depi",
+                                     "forma_pago": "Efectivo"}).json()
+    assert (s["monto"], s["valor"]) == (10000, 10000)

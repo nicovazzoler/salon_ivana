@@ -638,7 +638,7 @@ document.addEventListener("click", e => {
 let TODAS_SENAS = [];
 
 async function mostrarSenas(avisar){
-  try{ TODAS_SENAS = await (await authFetch("/api/senas?solo_libres=true")).json(); }
+  try{ TODAS_SENAS = await (await authFetch("/api/senas?solo_libres=true&de=depi")).json(); }
   catch(e){ TODAS_SENAS = []; }
   SENAS = CLI ? TODAS_SENAS.filter(s => s.cliente_id === CLI.id) : [];
   // El aviso salta al elegir a la clienta: una seña que aparece DESPUÉS de
@@ -679,7 +679,7 @@ async function mostrarSenas(avisar){
    del formulario y lo que esté a medio cargar en Facturar no se toca. */
 function abrirPanelSena(){
   $("#panelSena").innerHTML = "";
-  $("#panelSena").appendChild(panelSena(null, null, () => mostrarSenas()));
+  $("#panelSena").appendChild(panelSena(null, null, () => mostrarSenas(), "depi"));
   $("#panelSena").scrollIntoView({behavior:"smooth", block:"nearest"});
 }
 $("#btnSena").onclick = abrirPanelSena;

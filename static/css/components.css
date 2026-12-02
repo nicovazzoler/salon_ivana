@@ -845,6 +845,9 @@ body.con-panel{ overflow:hidden; }
 }
 .panel-sena .campo input, .panel-sena .campo select{ width:100%; }
 .panel-sena .montos{ display:flex; flex-wrap:wrap; gap:var(--sp-2); margin-top:var(--sp-4); }
+.panel-sena .campo .montos{ margin-top:0; }
+.panel-sena [data-negocio].on{ background:var(--bg-elegido); border-color:var(--border-marca);
+                               color:var(--text-marca); }
 .panel-sena .acc{ display:flex; gap:var(--sp-2); margin-top:var(--sp-4); flex-wrap:wrap; }
 
 

@@ -49,10 +49,10 @@ static/
                  período de la pantalla, en semanas enteras de sábado a viernes.
                  Los colores son `--serie-1..4` de tokens.css, validados para
                  daltonismo en los dos temas: una por persona y nunca más de cuatro
-  js/senas.js    Tomar una seña y listarlas. El formulario se usa en depilación,
-                 que es donde se toman; la ficha del cliente solo las lista. El
-                 CSS vive en components.css: estando en una sola pantalla, en la
-                 otra salía sin estilo
+  js/senas.js    Tomar una seña y listarlas. El formulario lo usan Facturar
+                 (peluquería), Depilación y la ficha, que pide de qué negocio es.
+                 El CSS vive en components.css: estando en una sola pantalla, en
+                 las otras salía sin estilo
   depilacion.html Depilación entera: tres solapas —cobrar, la sesión en curso
                  con su reparto y su cierre, y el historial, que es la lista de
                  sesiones con los tickets de cada una adentro—. El reparto lo
@@ -423,11 +423,21 @@ que no se haya descontado todavía. Llevan `clave`, como los cobros.
 **Domingo y lunes, "Pelu cerrada"** (`DIAS_CERRADO` en `config_extra.py`). Los
 dos van juntos en un renglón con un botón por día —"Vine el domingo"— y abrir
 uno es cargarle las horas: queda abierto solo para ella y solo en Sueldos. **No
-está atado a la agenda**, que abre esos días para la depilación: un día cerrado
-propone su horario de siempre (`horario_de_siempre()`) y no el de la agenda. Y
+está atado a la agenda**, que abre esos días para la depilación. Y
 no pide horas: un trabajo hecho con la pelu cerrada se paga con su comisión sola
 y no frena el pago. Un día cerrado en el que pasó algo se dibuja como cualquier
 otro, que esconder un día con plata adentro sería perderla.
+
+**El fijo por semana** (`empleados.fijo_semanal`) es para quien cobra un monto
+y no por hora, como el que administra: se suma una vez por cada viernes del
+período, así que se cobra por semana cerrada de sábado a viernes —pagado hasta
+un jueves, esa semana queda para el pago siguiente—. **Rige desde la semana en
+que se pone** (`fijo_desde`, el sábado de esa semana): calculado desde el último
+pago, ponérselo a alguien pagado hace un mes le sumaba cuatro semanas de golpe,
+encima de las horas con que ya se habían pagado. Se suma a lo demás —si además
+tiene valor hora o comisiones, cobra todo—. Se pone en Valores y comisiones, va
+en la columna de horas de la tabla y la liquidación lo guarda en `total_fijo`.
+Con fijo, unas horas cargadas sin valor hora no frenan el pago.
 
 **No hay valores generales: el valor hora es de cada empleada y la comisión de
 cada servicio.** Se manejan en Sueldos, en la solapa "Valores y comisiones", que
@@ -439,12 +449,12 @@ la comisión se ve pero no se edita. La migración que los sacó
 (`pasar_generales()`) copió el general a cada una y a cada servicio que no tenía
 el suyo, UNA vez, así que ningún número cambió.
 
-**Las horas del día se cargan como horario**, en una o dos tandas —entré, salí,
-volví, me fui—, y no como un número de horas suelto. `horas_trabajadas` guarda
-las tandas (`desde`, `hasta`, `desde2`, `hasta2`) y los minutos, que son lo que
-se paga y lo único que tienen las filas de antes. Un día sin horas trae el
-horario de la agenda (`disponibilidad()`) para guardarlo con un toque; no se
-guarda solo, porque un día que faltó sería plata.
+**Las horas del día se cargan como horario**, de una a cuatro tandas —entré,
+salí, volví, me fui—, y no como un número de horas suelto. `horas_trabajadas`
+guarda las tandas (`desde`/`hasta` y sus pares 2, 3 y 4) y los minutos, que son
+lo que se paga y lo único que tienen las filas de antes. **Un día sin horas viene
+en blanco**, aunque tenga horario en la agenda: con el de la agenda puesto se
+guardaba de un toque sin mirar si fue así, y cada hora de más es plata.
 
 **Cuánto dura cada trabajo sale del catálogo** (`items.duracion_min`, por la
 cantidad), y la empleada corrige solo el que no fue así; cero lo vuelve a la del
@@ -503,21 +513,26 @@ el papel saldría distinto. Es al revés que el catálogo de peluquería, que se
 carga en efectivo.
 
 **La seña es plata de la clienta, no un pago de un ticket.** Se toma sin
-comprobante y entra a la caja del día en que se cobra. Desde la pantalla de
-depilación, que es donde se señan los trabajos, y desde la ficha de la clienta,
-que es donde se la pide cuando llama por teléfono. Las dos dibujan el mismo
-formulario (`panelSena()` en `senas.js`). La lista que se ve en depilación es la
-de TODAS las señas sin usar, no la de la clienta que se está facturando: es el
-pizarrón de lo que el local debe trabajo, y la que viene hoy puede no ser la que
-señó ayer.
+comprobante y entra a la caja del día en que se cobra. Desde Facturar, con
+"+ Seña" al lado del cliente; desde la pantalla de depilación, y desde la ficha
+de la clienta, que es donde se la pide cuando llama por teléfono. Las tres
+dibujan el mismo formulario (`panelSena()` en `senas.js`). La lista que se ve en
+depilación es la de TODAS las señas de depilación sin usar, no la de la clienta
+que se está facturando: es el pizarrón de lo que el local debe trabajo, y la que
+viene hoy puede no ser la que señó ayer.
 
-**La seña es de DEPILACIÓN y solo salda depilación.** Es donde se señan los
-turnos: puesta en un ticket de peluquería le gasta a la clienta, en un corte, la
-plata que había dejado para la jornada de dentro de un mes. El freno está en
-`_aplicar_senas()`, que no toca un comprobante sin `depilacion`, y el endpoint
-contesta 400; Facturar directamente ni las pide. Como la seña no es de ninguna
-sesión —la tabla no tiene `sesion_id`—, **la que no se usa queda libre para la
-jornada que venga**, que es justo para lo que se toma.
+**Cada seña es de UN negocio y salda solo ese** (`senas.negocio`: `pelu` o
+`depi`). Una de depilación puesta en un corte le gasta a la clienta la plata que
+había dejado para la jornada de dentro de un mes, y al revés. Facturar toma y
+aplica las de peluquería; Depilación, las suyas; la ficha pregunta de cuál es, sin
+nada elegido de entrada: una seña en el negocio equivocado no salda nunca. El
+freno está en `_aplicar_senas()`, que busca las libres del negocio del ticket
+(`negocio_de()`). Las de antes eran todas de depilación —la migración marca
+`pelu` solo las que ya se habían usado en un ticket de peluquería—. Y nació por
+un error de verdad: una clienta dejó $45.000 para peluquería, no había dónde
+anotarlo y quedó como seña de depilación. Como la seña no es de ninguna sesión
+—la tabla no tiene `sesion_id`—, **la que no se usa queda libre para la próxima
+vez**, que es justo para lo que se toma.
 
 **Y no entra en el reparto.** La base son las líneas facturadas, no los pagos:
 una seña es trabajo que todavía no se hizo. Cuando la clienta viene, esa sesión
@@ -525,12 +540,17 @@ cuenta el trabajo ENTERO —aunque parte ya estuviera pagada— y ahí se repart
 contrario le pagaría a quien lleva la sesión por un trabajo que todavía no hizo,
 y después se lo descontaría del que sí.
 
-**La seña no tiene descuento**, ni en efectivo: una seña de $5.000 son $5.000
-en el cajón y en el ticket se resta tal cual, a la par de la lista de
+**La seña de depilación no tiene descuento**, ni en efectivo: una seña de $5.000
+son $5.000 en el cajón y en el ticket se resta tal cual, a la par de la lista de
 transferencia; el 10% es solo del resto que se paga en efectivo en el
-mostrador. Las señas en efectivo de antes se cobraban con el 10% menos: llevan
-`con_descuento`, puesto UNA vez por migración, y siguen valiendo lo que se le
-dijo a la clienta (`lista_de_sena()`). Al facturarle, se aplican todas las que tenga libres y cada una deja un
+mostrador. **La de peluquería en efectivo sí lo tiene**, como todo lo que se paga
+en efectivo en peluquería: una seña de $50.000 cobra $45.000 y lleva
+`con_descuento`, así que vale $50.000 contra la lista de transferencia y $45.000
+contra la de efectivo —la clienta termina pagando lo mismo que si hubiera pagado
+todo junto en efectivo—. Lo decide `crear_sena()`, y el botón del formulario lo
+dice: "Cobrar $45.000 en efectivo". Las señas de depilación en efectivo de antes
+también se cobraban con el 10% menos: llevan `con_descuento`, puesto UNA vez por
+migración, y siguen valiendo lo que se le dijo a la clienta (`lista_de_sena()`). Al facturarle, se aplican todas las que tenga libres y cada una deja un
 abono con `sena_id`. **Ese abono no es plata del día**: ya entró. Por eso
 `plata_que_entro()` saltea los abonos con `sena_id` y suma las señas cobradas, y
 todo lo que cuenta plata por fecha —caja, reportes, el Excel, los gráficos— pasa
@@ -653,7 +673,8 @@ pantalla solo deja de ofrecer el botón.
 **La seña no es un ítem del catálogo.** Cargada como ítem SUMA al ticket en vez de
 descontar, y después la seña de verdad descuenta aparte: pasó, y al cliente se le
 cobraron $4.500 de más. Por eso `_no_es_sena()` rebota el ítem que se llame así,
-al crearlo y al renombrarlo.
+al crearlo y al renombrarlo, y también la línea a mano o el extra de un ticket con
+esa palabra en el nombre: es un cobro de peluquería con otro nombre.
 
 **Los extras no los toca ningún descuento.** Entran al final, después de todo.
 
@@ -796,7 +817,7 @@ No alcanza con que compile. Lo que se usa acá, de menor a mayor:
 pytest tests/test_plata.py           # la aritmética de plata del backend
 pytest tests/test_backup.py          # que el backup JSON vuelva entero al restaurarlo
 pytest tests/test_anulaciones.py     # quién puede anular plata y qué queda escrito
-pytest tests/test_cobro_repetido.py  # que un cobro reintentado no cobre dos veces
+pytest tests/test_cobro_repetido.py  # que un cobro reintentado no cobre dos veces, y la seña de cada negocio
 pytest tests/test_reparto.py         # que el reparto de depilación cuente la seña como entró
 pytest tests/test_sueldos_valores.py # valor hora de cada una, comisión de cada servicio y los códigos
 pytest tests/test_sueldos_horario.py # el horario en tandas y la duración del catálogo

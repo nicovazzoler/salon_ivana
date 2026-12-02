@@ -11,6 +11,9 @@ let totalActual=0;
 let mxDeudaActual=0;
 let totalEfActual=0;     // el mismo ticket entero en la lista de efectivo
 let totalTrActual=0;     // y en la de transferencia
+// Los mismos dos sin restar la seña: el mixto reparte con la proporción del ticket entero
+let totalEfLista=0, totalTrLista=0;
+let SENAS = [];          // las de peluquería que la clienta tiene libres
 let formaAbono="efectivo";   // con qué deja la parte que paga hoy, cuando queda a cuenta
 let vista="cats", catActual=null, grupoActual=null;
 const ORDEN_VAR=["S","M","L","XL","Mayor XL"];
@@ -108,10 +111,16 @@ async function init(){
   ponerLapices();
   pintarRail();
   renderCategorias(); restaurarBorrador(); pintarOtroDia(); renderTicket(); mostrarBotones();
+  cargarSenas(false);
   cargarEgresosHoy(); avisoEgresoPrivado();
   const deLaFicha=sessionStorage.getItem("facturar_cliente");
   sessionStorage.removeItem("facturar_cliente");
-  if(deLaFicha){ $("#cliente").value=deLaFicha; }
+  if(deLaFicha){
+    $("#cliente").value=deLaFicha;
+    // Con el id puesto se ven sus señas; si no, se le cobraría sin descontarlas.
+    const esa = CLIENTES.find(c => c.nombre === deLaFicha);
+    if(esa){ clienteIdSel = esa.id; cargarSenas(true); }
+  }
 }
 
 /* Quién atendió sale de la lista de empleados y es obligatorio: de este nombre
@@ -361,11 +370,16 @@ function renderExtras(){
   });
 }
 
+// Cargada acá, una seña SUMA al ticket: es un cobro de peluquería con otro nombre.
+const esSena = t => /\bsenas?\b/.test(sinAcentos(t));
+const NO_ES_SENA = "La seña no es un ítem: se toma con \"+ Seña\", al lado del cliente";
+
 function agregarExtra(){
   const concepto=$("#exConcepto").value.trim();
   const monto=parseInt($("#exMonto").value)||0;
   if(!concepto){ toast("Poné un concepto"); return; }
   if(monto<=0){ toast("El monto tiene que ser mayor a 0"); return; }
+  if(esSena(concepto)){ toast(NO_ES_SENA); return; }
   EXTRAS.push({concepto, monto});
   $("#exConcepto").value=""; $("#exMonto").value="";
   renderExtras(); actualizarTotales(); guardarBorrador();
@@ -448,6 +462,7 @@ const calcularTransfer = precioEfvo => Math.ceil((precioEfvo||0) * 1.1111 / 100)
 function guardarItemExtra(l){
   l.nombre = (l.nombre || "").trim();
   if(l.nombre === "" || !(l.precio > 0)){ toast("Completá nombre y precio del ítem"); return; }
+  if(esSena(l.nombre)){ toast(NO_ES_SENA); return; }
   l.precioEditado = true;
   l.editando = false;
   renderTicket();
@@ -644,7 +659,6 @@ function actualizarTotales(){
   const hayDescCat = descPct > 0;
   const descCatTr = hayDescCat ? EscPos.redondear(subTr * descPct / 100) : 0;
   const descCatEf = hayDescCat ? EscPos.redondear(subEf * descPct / 100) : 0;
-  const baseCat = esEf ? subEf : subTr;
   const descCat = hayDescCat ? (esEf ? descCatEf : descCatTr) : 0;
 
   // En presupuesto, mostrar AMBOS subtotales (Lista/Descuento); en ticket, solo el de la forma seleccionada
@@ -655,11 +669,26 @@ function actualizarTotales(){
   $("#subtotal").textContent  = fmt(subTr);
   $("#subtotal2").textContent = esPresu ? fmt(subEf) : "";
 
-  // descuento efectivo = diferencia de las 2 listas
-  const descEfvo = subTr - subEf;
-  const pctEfvo = subTr>0 ? (descEfvo/subTr*100) : 0;
+  // Extras: entran al final, sin que ningún descuento los toque
+  const extrasTotal = EXTRAS.reduce((a,e)=>a+(e.monto||0),0);
+  totalEfLista = subEf - descCatEf + extrasTotal;
+  totalTrLista = subTr - descCatTr + extrasTotal;
+
+  // La seña va después del subtotal y antes del 10% de efectivo, como en el papel.
+  // Lo que tapa en cada lista lo calculó el backend, que es el que la aplica.
+  const conSena = !esPresu && SENAS.length > 0 && ticket.length > 0;
+  const tapaT = conSena ? Math.min(totalTrLista, SENAS.reduce((a,s)=>a+valorSena(s),0)) : 0;
+  const tapaE = conSena ? Math.min(totalEfLista, SENAS.reduce((a,s)=>a+valorSenaEfectivo(s),0)) : 0;
+  $("#rowSena").style.display = conSena ? "" : "none";
+  $("#rowSubSena").style.display = conSena ? "" : "none";
+  $("#senaMonto").textContent = "−"+fmt(tapaT);
+  $("#subSenaMonto").textContent = fmt(subTr - tapaT);
+
+  // descuento efectivo = diferencia de las 2 listas, con la seña ya restada en cada una
+  const descEfvo = (subTr - tapaT) - (subEf - tapaE);
+  const pctEfvo = subTr - tapaT > 0 ? (descEfvo/(subTr - tapaT)*100) : 0;
   // En presupuesto, mostrar siempre; en ticket, solo si es efectivo
-  $("#rowDescEfvo").style.display = ((esPresu || esEf) && ticket.length>0) ? "" : "none";
+  $("#rowDescEfvo").style.display = ((esPresu || esEf) && ticket.length>0 && !(conSena && descEfvo === 0)) ? "" : "none";
   $("#descEfvoLabel").textContent = esPresu ? `Diferencia` : `Descuento (${pctEfvo.toFixed(2)}%)`;
   $("#descEfvoMonto").textContent = "−"+fmt(descEfvo);
 
@@ -672,7 +701,7 @@ function actualizarTotales(){
     $("#subEfvoMonto").textContent  = fmt(subTr - descCatTr);
     $("#subEfvoMonto2").textContent = fmt(subEf - descCatEf);
   } else {
-    $("#subEfvoMonto").textContent = fmt(subEf);
+    $("#subEfvoMonto").textContent = fmt(subEf - tapaE);
     $("#subEfvoMonto2").textContent = "";
   }
 
@@ -686,16 +715,14 @@ function actualizarTotales(){
     $("#descCatMonto2").textContent = "";
   }
 
-  // Extras: entran al final, sin que ningún descuento los toque
-  const extrasTotal = EXTRAS.reduce((a,e)=>a+(e.monto||0),0);
   $("#rowExtras").style.display = extrasTotal>0 ? "" : "none";
   $("#extrasMonto").textContent  = "+"+fmt(extrasTotal);
   $("#extrasMonto2").textContent = "+"+fmt(extrasTotal);
 
   // total
-  const total = baseCat - descCat + extrasTotal;
-  totalEfActual = subEf - descCatEf + extrasTotal;
-  totalTrActual = subTr - descCatTr + extrasTotal;
+  totalEfActual = totalEfLista - tapaE;
+  totalTrActual = totalTrLista - tapaT;
+  const total = esEf ? totalEfActual : totalTrActual;
   $("#cpEfectivo").textContent = fmt(totalEfActual);
   $("#cpTransfer").textContent = fmt(totalTrActual);
   if(esPresu){
@@ -806,6 +833,8 @@ function actualizarAcciones(){
 function textoCobrar(){
   const deja = montoDeja();
   if(!ticket.length) return "Cobrar";
+  if(SENAS.length && (formaPago === "efectivo" || formaPago === "transfer")
+     && (formaPago === "efectivo" ? totalEfActual : totalTrActual) === 0) return "Cobrar con la seña";
   switch(formaPago){
     case "efectivo": return `Cobrar ${fmt(totalEfActual)} en efectivo`;
     case "transfer": return `Cobrar ${fmt(totalTrActual)} por transferencia`;
@@ -995,6 +1024,7 @@ async function crearComprobante(cobro = {}){
                             ajuste_pct: l.ajustePct || 0, ajuste_monto: l.ajusteMonto || 0,
                             ajuste_nombre: l.ajusteNombre || null})),
     extras: EXTRAS,
+    aplicar_senas: tipo === "ticket" && SENAS.length > 0,
     ...cobro
   };
   if(!CLAVE){ CLAVE = claveDeCobro(); guardarBorrador(); }
@@ -1039,6 +1069,7 @@ let cliTimer;
 cliInput.addEventListener("input", ()=>{
   clienteIdSel = null;                          // al tipear se invalida cualquier selección previa
   mostrarNotaCliente("");                       // y la nota deja de corresponder
+  if(SENAS.length){ SENAS = []; actualizarTotales(); }
   const term = cliInput.value.trim();
   clearTimeout(cliTimer);
   if(!term){ cliDrop.style.display="none"; return; }
@@ -1064,11 +1095,32 @@ cliDrop.addEventListener("click", e=>{          // elegir una opción → guarda
   cliInput.value = opt.dataset.nom;
   cliDrop.style.display = "none";
   mostrarNotaCliente(opt.dataset.nota || "");
+  cargarSenas(true);
 });
 
-/* Acá no hay señas: son de depilación, se toman en su pantalla o en la ficha de
-   la clienta y solo saldan un ticket de depilación. El backend las rechaza
-   igual; esta pantalla ni las pide. */
+/* Las señas de peluquería que la clienta tiene libres. El aviso sale al elegirla:
+   una seña que aparece DESPUÉS de cobrar es plata que hay que devolver. */
+async function cargarSenas(avisar){
+  const id = clienteIdSel;
+  let libres = [];
+  if(id){
+    try{ libres = await (await authFetch(`/api/senas?cliente_id=${id}&solo_libres=true&de=pelu`)).json(); }
+    catch(e){ libres = []; }
+  }
+  if(id !== clienteIdSel) return;               // eligieron a otra mientras llegaba
+  SENAS = libres;
+  if(avisar && SENAS.length)
+    toast(`${cliInput.value.trim()} tiene ${fmt(SENAS.reduce((a,s)=>a+valorSena(s),0))} de seña`);
+  actualizarTotales();
+}
+
+$("#btnSena").onclick = () => {
+  const cont = $("#panelSena");
+  cont.innerHTML = "";
+  cont.appendChild(panelSena(clienteIdSel, clienteIdSel ? cliInput.value.trim() : null,
+                             () => cargarSenas(false), "pelu"));
+  cont.scrollIntoView({behavior:"smooth", block:"nearest"});
+};
 
 /* La nota del cliente elegido queda a la vista mientras se arma el ticket, en
    un renglón chico debajo del campo. No es un cartel ni bloquea nada: si
@@ -1159,7 +1211,7 @@ $("#crearPresu").onclick=async()=>{
 function limpiar(){
   // La fecha vuelve a hoy sí o sí. Si quedara pegada, el servicio siguiente se
   // cargaría sin querer en el día viejo y a nadie se le ocurriría mirar ahí.
-  ticket=[]; $("#cliente").value=""; clienteIdSel=null; $("#peluquero").value="";
+  ticket=[]; $("#cliente").value=""; clienteIdSel=null; SENAS=[]; $("#peluquero").value="";
   if(hayOtroDia()){ $("#fechaServicio").value=""; $("#otroDiaBox").open=false; }
   pintarOtroDia();
   $("#descuento").value=""; descPct=0; descNombre=null;
@@ -1190,8 +1242,10 @@ function calcularMixto(){
   const D = mxDeudaActual;                          
   const E = parseInt($("#mxEfectivo").value)||0;    
   const aviso = $("#mxAviso");
-  // Deuda cubierta: la misma cuenta que saldado_por_efectivo() en main.py
-  const efvoBruto = E >= totalEfActual ? D : Math.ceil(E * D / totalEfActual);
+  // Deuda cubierta: la misma cuenta que saldado_por_efectivo() en main.py, con la
+  // proporción del ticket entero: con seña, D es lo que queda y no el total.
+  const saldoEf = totalEfLista >= totalTrLista ? D : Math.ceil(D * totalEfLista / totalTrLista);
+  const efvoBruto = E >= saldoEf ? D : Math.ceil(E * totalTrLista / totalEfLista);
 
   let error = "";
   if(E <= 0)              error = "Poné cuánto paga en efectivo.";

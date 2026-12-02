@@ -104,7 +104,7 @@ function estadoDe(r){
   const frena = [], avisa = [];
   r.dias_sin_horas.forEach(f => frena.push(f === hoyArg() ? "Le falta el horario de hoy" : `Le falta el horario del ${diaCorto(f).toLowerCase()}`));
   if(r.sin_tiempo) frena.push(r.sin_tiempo === 1 ? "Un trabajo sin duración" : `${r.sin_tiempo} trabajos sin duración`);
-  if(r.minutos_pagados && !r.valor_hora) frena.push("Sin valor hora");
+  if(r.minutos_pagados && !r.valor_hora && !r.fijo_semanal) frena.push("Sin valor hora");
   if(!r.ganado) frena.push("Nada para pagar");
   else if(r.total <= 0) frena.push(`Los adelantos cubren todo: quedan ${fmt(-r.total)} para el próximo pago`);
   if(r.sin_respaldo) avisa.push(r.sin_respaldo === 1 ? "Un día con horario y sin ningún trabajo" : `${r.sin_respaldo} días con horario y sin trabajos`);
@@ -128,9 +128,13 @@ function filasDuena(){
 function pintarDuena(){
   const filas = filasDuena(), elegidas = filas.filter(f => f.marcada && !RECIEN[f.e.id]);
   const debe = filas.reduce((a, f) => a + Math.max(f.r.total, 0), 0);
+  // Desde el período más viejo sin pagar, que es de donde viene lo que se debe.
+  const inicios = filas.filter(f => f.hay && f.r.inicio <= f.r.hasta).map(f => f.r.inicio).sort();
+  const debeRot = inicios.length ? `Se debe del ${diaCorto(inicios[0]).toLowerCase()} a hoy`
+                : "Nada pendiente";
   $("#cardPagar").innerHTML = `
     <div class="card-head con-datos"><div class="titulo"><h2>Pagar sueldos</h2></div>
-      <div class="kpis"><div class="kpi"><span class="lbl">Se debe hasta hoy</span>
+      <div class="kpis"><div class="kpi"><span class="lbl">${debeRot}</span>
         <span class="val">${fmt(debe)}</span></div></div></div>
     ${filas.length ? `<div class="pagos">
       <div class="pcab"><span><input type="checkbox" id="todas" aria-label="Marcar todas"></span><span>Empleada</span>
@@ -161,6 +165,10 @@ function pintarDuena(){
   pintarPagado();
 }
 
+// Lo de la columna de horas: las horas, y el fijo por semana de la que cobra uno.
+const horasYFijo = r => !r.fijo_semanal ? hhmm(r.minutos_pagados)
+  : `fijo, ${plural(r.semanas_fijo, "semana", "semanas")}${r.minutos_pagados ? " + " + hhmm(r.minutos_pagados) : ""}`;
+
 function filaPago(f){
   const { e, r } = f;
   if(RECIEN[e.id] !== undefined) return `<div class="pfila"><div class="prow apagada"><span></span>
@@ -170,10 +178,10 @@ function filaPago(f){
   return `<div class="pfila${abierto ? " abierta" : ""}"><div class="prow${f.hay ? "" : " apagada"}">
       <input type="checkbox" data-id="${e.id}" aria-label="Pagarle a ${esc(e.nombre)}"${f.marcada ? " checked" : ""}${f.hay ? "" : " disabled"}>
       <span><button class="quien" data-id="${e.id}" aria-expanded="${abierto}">${esc(e.nombre)}${icono("flecha")}</button>
-        <span class="desde">${r.desde ? `${diaCorto(r.desde).toLowerCase()} a hoy · ` : ""}${
+        <span class="desde">${r.inicio > r.hasta ? "pagado hasta hoy" : diaCorto(r.inicio).toLowerCase() + " a hoy"} · ${
           hhmm(r.minutos_total)} en el local</span></span>
       <span class="n"><span class="rot-movil">Comisiones <small>${plural(r.trabajos, "trabajo", "trabajos")}</small></span>${fmt(r.total_comisiones)}<small class="esc">${plural(r.trabajos, "trabajo", "trabajos")} · ${hhmm(r.minutos_comision)}</small></span>
-      <span class="n"><span class="rot-movil">Horas <small>${hhmm(r.minutos_pagados)}</small></span>${fmt(r.total_horas)}<small class="esc">${hhmm(r.minutos_pagados)}</small></span>
+      <span class="n"><span class="rot-movil">Horas <small>${horasYFijo(r)}</small></span>${fmt(r.total_horas + r.total_fijo)}<small class="esc">${horasYFijo(r)}</small></span>
       <span class="n${r.descuentos ? " resta" : ""}"><span class="rot-movil">Descuentos</span>${r.descuentos ? fmt(-r.descuentos) : "—"}</span>
       <span class="n total">${fmt(Math.max(r.total, 0))}</span></div>
     ${f.hay && (f.frena.length || f.avisa.length) ? `<div class="avisos">${f.frena.map(t => `<span class="aviso frena">${esc(t)}</span>`).join("")}${
@@ -197,11 +205,11 @@ function cartelPagar(emps){
   let hasta = hoy, res = {}, listas = [];
   const propio = {};          // {hasta} o {fuera}, de a una
   const formas = {};          // la forma elegida de cada una sobrevive a redibujar
-  const desdes = [...new Set(emps.map(e => RES[e.id].desde).filter(Boolean))].sort();
+  const desdes = [...new Set(emps.map(e => RES[e.id].inicio))].sort();
   cartelForm({ titulo: "Pagar sueldos", si: "Pagar", clase: "pagar",
     cuerpo: `<div class="periodo">
         <div class="campo"><label>Desde</label><div class="fijo">${desdes.length === 1
-          ? `${diaDe(desdes[0])} ${dm(desdes[0])}` : "Su último pago"}</div></div>
+          ? `${diaDe(desdes[0])} ${dm(desdes[0])}` : "El de cada una, abajo"}</div></div>
         <div class="campo"><label for="pHasta">Hasta</label><input type="date" id="pHasta" value="${hoy}" max="${hoy}"></div>
       </div>
       <div id="pFilas"></div>
@@ -228,7 +236,7 @@ function cartelPagar(emps){
           if(p.fuera) return `<div class="pago-emp fuera"><div class="cab"><b>${nombre}</b><small>queda para otro pago</small>
             <button type="button" class="b-out btn-chico vuelve" data-id="${e.id}">Volver a sumarla</button></div></div>`;
           const r = res[e.id], est = estadoDe(r);
-          const periodo = r.desde ? `${diaCorto(r.desde).toLowerCase()} a ${diaCorto(r.hasta).toLowerCase()}` : "";
+          const periodo = r.inicio > r.hasta ? "" : `${diaCorto(r.inicio).toLowerCase()} a ${diaCorto(r.hasta).toLowerCase()}`;
           if(est.frena.length){
             frenadas++;
             const anterior = sumarDias(r.hasta, -1);
@@ -338,10 +346,12 @@ function pintarEmpleada(){
   const conAlgo = dias.some(d => d.minutos || d.trabajos.length);
   $("#totales").innerHTML = `<div class="cuenta">
     <div class="grande"><span class="lbl">Te toca cobrar</span><span class="val">${fmt(Math.max(D.total, 0))}</span>
-      ${D.desde ? `<span class="desde">desde el ${diaLargo(D.desde)}</span>` : ""}</div>
+      <span class="desde">${D.inicio > D.hasta ? "pagado hasta hoy" : "desde el " + diaLargo(D.inicio)}</span></div>
     <div class="renglones">
       <div class="r"><span>Comisiones <small>${plural(D.trabajos, "trabajo", "trabajos")} · ${hhmm(D.minutos_comision)}</small></span><span>${fmt(D.total_comisiones)}</span></div>
       <div class="r"><span>Horas <small>${hhmm(D.minutos_pagados)}${D.valor_hora ? ` a ${fmt(D.valor_hora)}` : ""}</small></span><span>${fmt(D.total_horas)}</span></div>
+      ${D.fijo_semanal ? `<div class="r"><span>Fijo <small>${D.semanas_fijo
+          ? `${plural(D.semanas_fijo, "semana", "semanas")} a ${fmt(D.fijo_semanal)}` : "se suma el viernes"}</small></span><span>${fmt(D.total_fijo)}</span></div>` : ""}
       ${D.adelantos ? `<div class="r resta"><span>Adelantos</span><span>${fmt(-D.adelantos)}</span></div>` : ""}
       ${D.productos ? `<div class="r resta"><span>Productos</span><span>${fmt(-D.productos)}</span></div>` : ""}
       ${D.en_espera ? `<div class="r falta-r"><span>Sin contar <small>${D.sin_tiempo} sin duración</small></span><span>${fmt(D.en_espera)}</span></div>` : ""}
@@ -431,7 +441,8 @@ function resumenCobro(liq){
   const movs = (liq.movimientos || []).map(m => `<div class="rd"><b>${m.tipo === "adelanto" ? "Adelanto" : "Producto"}</b>
       <span class="det">${diaCorto(m.fecha)}${m.tipo === "producto" ? ` · ${esc(m.nombre)}${m.cantidad > 1 ? " ×" + m.cantidad : ""}` : ""}</span>
       <span class="plata resta">${fmt(-m.monto)}</span></div>`).join("");
-  return `<div class="resumen-dias">${filas || `<div class="rd"><span class="det">Sin detalle de días.</span></div>`}${movs}
+  const fijo = liq.total_fijo ? `<div class="rd"><b>Fijo por semana</b><span></span><span class="plata">${fmt(liq.total_fijo)}</span></div>` : "";
+  return `<div class="resumen-dias">${filas || (fijo ? "" : `<div class="rd"><span class="det">Sin detalle de días.</span></div>`)}${fijo}${movs}
     <div class="rd tot"><span>Cobrado</span><span></span><span class="plata">${fmt(liq.total)}</span></div></div>`;
 }
 
@@ -440,15 +451,17 @@ function resumenCobro(liq){
 const aMin = t => { const [h, m] = t.split(":").map(Number); return h*60 + m; };
 const aHora = m => `${String(Math.floor(m/60)).padStart(2,"0")}:${String(m%60).padStart(2,"0")}`;
 const minTandas = t => t.reduce((a, [x, y]) => a + aMin(y) - aMin(x), 0);
-const descanso = t => t.length > 1 ? aMin(t[1][0]) - aMin(t[0][1]) : 0;
+// Los descansos juntos: lo que hay entre que salió de una tanda y volvió a la siguiente.
+const descanso = t => t.slice(1).reduce((a, x, i) => a + aMin(x[0]) - aMin(t[i][1]), 0);
 const textoTandas = t => t.map(([x, y]) => `${x} a ${y}`).join(" y ");
 // El horario de un día dicho en una línea; las filas de antes de las tandas solo tienen minutos.
 const horarioDe = d => d.tandas.length
-  ? `${textoTandas(d.tandas)}${d.tandas[1] ? ` · ${hhmm(descanso(d.tandas))} de descanso` : ""}`
+  ? `${textoTandas(d.tandas)}${d.tandas.length > 1 ? ` · ${hhmm(descanso(d.tandas))} de descanso` : ""}`
   : hhmm(d.minutos);
 // Como el round() del backend: el medio va al par.
 const redondear = x => { const f = Math.floor(x), r = x - f; return r > .5 || (r === .5 && f % 2) ? f + 1 : f; };
 const ROT = DUENO ? ["Entró", "Salió", "Volvió", "Se fue"] : ["Entré", "Salí", "Volví", "Me fui"];
+const TANDAS_MAX = 4;
 
 /* Los días, del más nuevo al más viejo. El domingo y el lunes en blanco van
    juntos en un renglón: la pelu está cerrada y se abre solo si ella vino. */
@@ -548,24 +561,20 @@ function movsHTML(r){
 
 function tandasHTML(t){
   t = t && t.length ? t : [["", ""]];
-  return `
-    <div class="tanda"><div><label>${ROT[0]}</label><input type="time" class="t0a" value="${t[0][0]}"></div>
-      <div><label>${ROT[1]}</label><input type="time" class="t0b" value="${t[0][1]}"></div></div>
-    ${t[1] ? `<div class="tanda"><div><label>${ROT[2]}</label><input type="time" class="t1a" value="${t[1][0]}"></div>
-      <div><label>${ROT[3]}</label><input type="time" class="t1b" value="${t[1][1]}"></div>
-      <button type="button" class="quitar" aria-label="Sacar la segunda tanda">${icono("cruz")}</button></div>`
-      : `<button type="button" class="mas-tanda">+ ${DUENO ? "Volvió" : "Volví"} después de un descanso</button>`}
-    <div class="tandas-pie"><span class="suma"></span><span class="desc"></span></div>`;
+  const n = t.length;
+  return t.map(([a, b], i) => `<div class="tanda">
+      <div><label>${ROT[i ? 2 : 0]}</label><input type="time" class="ta" value="${a}"></div>
+      <div><label>${ROT[n > 1 && i === n - 1 ? 3 : 1]}</label><input type="time" class="tb" value="${b}"></div>
+      ${i && i === n - 1 ? `<button type="button" class="quitar" aria-label="Sacar la última tanda">${icono("cruz")}</button>` : ""}</div>`).join("")
+    + (n < TANDAS_MAX ? `<button type="button" class="mas-tanda">+ ${DUENO ? "Volvió" : "Volví"} después de un descanso</button>` : "")
+    + `<div class="tandas-pie"><span class="suma"></span><span class="desc"></span></div>`;
 }
 function leerTandas(caja){
-  const v = c => (caja.querySelector(c) || {}).value || "";
-  const t = [[v(".t0a"), v(".t0b")]];
-  if(caja.querySelector(".t1a")) t.push([v(".t1a"), v(".t1b")]);
-  return t;
+  return [...caja.querySelectorAll(".tanda")].map(x => [x.querySelector(".ta").value || "", x.querySelector(".tb").value || ""]);
 }
 function tandasValidas(t){
   if(t.some(([a, b]) => !a || !b || aMin(b) <= aMin(a))) return false;
-  return !(t[1] && aMin(t[1][0]) < aMin(t[0][1]));
+  return t.every((x, i) => !i || aMin(x[0]) >= aMin(t[i - 1][1]));
 }
 /* Engancha un editor ya dibujado. `boton` es el que guarda: dice cuántas horas
    va a guardar, y no se puede tocar mientras el horario no cierra. */
@@ -573,7 +582,7 @@ function engancharTandas(caja, boton){
   const act = () => {
     const t = leerTandas(caja), ok = tandasValidas(t);
     caja.querySelector(".suma").textContent = ok ? "= " + hhmm(minTandas(t)) : "";
-    caja.querySelector(".desc").textContent = ok && t[1] ? `${hhmm(descanso(t))} de descanso` : "";
+    caja.querySelector(".desc").textContent = ok && t.length > 1 ? `${hhmm(descanso(t))} de descanso` : "";
     boton.disabled = !ok;
     boton.textContent = ok ? `Guardar ${hhmm(minTandas(t))}` : "Guardar";
   };
@@ -581,11 +590,11 @@ function engancharTandas(caja, boton){
   const redibujar = t => { caja.innerHTML = tandasHTML(t); engancharTandas(caja, boton); };
   const mas = caja.querySelector(".mas-tanda"), quitar = caja.querySelector(".quitar");
   if(mas) mas.onclick = () => {
-    const t = leerTandas(caja);
-    t.push([t[0][1] ? aHora(Math.min(aMin(t[0][1]) + 60, 23*60)) : "", ""]);
+    const t = leerTandas(caja), fin = t[t.length - 1][1];
+    t.push([fin ? aHora(Math.min(aMin(fin) + 60, 23*60)) : "", ""]);
     redibujar(t);
   };
-  if(quitar) quitar.onclick = () => redibujar([leerTandas(caja)[0]]);
+  if(quitar) quitar.onclick = () => redibujar(leerTandas(caja).slice(0, -1));
   act();
 }
 
@@ -601,10 +610,8 @@ function tarjetaHoy(d){
       <button class="lapiz" id="editarHoy" aria-label="Corregir el horario de hoy">${icono("lapiz")}</button></div></div>`;
   if(d.cerrado && !d.minutos && !EDITANDO_HOY) return `<div class="hoy"><div class="hoy-cab"><h3>Hoy, ${diaLargo(d.fecha)}</h3></div>
     <div class="cargado"><span>Pelu cerrada</span><button class="b-out" id="vineHoy">Vine igual</button></div></div>`;
-  const sugerido = !d.tandas.length && d.sugerido.length;
-  return `<div class="hoy"><div class="hoy-cab"><h3>Hoy, ${diaLargo(d.fecha)}</h3>
-      ${sugerido ? `<span class="nota-hoy">Es tu horario ${d.cerrado ? "de siempre" : "de la agenda"}: cambiá lo que no fue así</span>` : ""}</div>
-    <div class="tandas" id="hoyTandas" data-fecha="${d.fecha}">${tandasHTML(d.tandas.length ? d.tandas : d.sugerido)}</div>
+  return `<div class="hoy"><div class="hoy-cab"><h3>Hoy, ${diaLargo(d.fecha)}</h3></div>
+    <div class="tandas" id="hoyTandas" data-fecha="${d.fecha}">${tandasHTML(d.tandas)}</div>
     <div class="hoy-acc">${!d.trabajos.length && !d.cerrado ? `<button class="b-out marcar-falta hoy-falta" data-emp="${YO}" data-fecha="${d.fecha}">Hoy no vine</button>` : ""}
       ${EDITANDO_HOY ? `<button class="b-out" id="cancelarHoy">Cancelar</button>` : ""}
       <button class="b-ok" id="guardarHoy">Guardar</button></div></div>`;
@@ -644,7 +651,7 @@ function cartelHorario(emp, fecha){
   if(!d) return;
   cartelForm({
     titulo: `Horario del ${diaLargo(fecha)}`, texto: DUENO ? RES[emp].empleado.nombre : "",
-    cuerpo: `<div class="tandas caja-t">${tandasHTML(d.tandas.length ? d.tandas : d.sugerido)}</div>`,
+    cuerpo: `<div class="tandas caja-t">${tandasHTML(d.tandas)}</div>`,
     extra: d.trabajos.length ? null : { texto: DUENO ? "No vino" : "No vine",
       alClick: () => mandar("/api/sueldos/horas", "PUT", {empleado_id: emp, fecha, tandas: [], falta: !d.cerrado}) },
     alAbrir: (fondo, bSi) => engancharTandas(fondo.querySelector(".caja-t"), bSi),
@@ -1103,13 +1110,15 @@ async function pintarValores(){
 function pintarTablaEmpleadas(){
   const cont = $("#tablaEmpleadas");
   cont.innerHTML = V_EMPS.length ? `<div class="tabla-scroll"><table class="tabla-v">
-    <thead><tr><th>Empleada</th><th>Código</th><th class="n">Valor hora</th><th class="c">Cobra sueldo</th></tr></thead>
+    <thead><tr><th>Empleada</th><th>Código</th><th class="n">Valor hora</th><th class="n">Fijo por semana</th><th class="c">Cobra sueldo</th></tr></thead>
     <tbody>${V_EMPS.map(e => `<tr>
       <td><b>${esc(e.nombre)}</b></td>
       <td>${e.codigo ? `<span class="codigo">${esc(e.codigo)}</span>`
           : `<span class="det">${!e.cobra_sueldo ? "—" : e.tiene_pin ? "lo ves cuando vuelva a entrar" : "lo elige al entrar"}</span>`}</td>
       <td class="n">${e.cobra_sueldo ? `<span class="valor-ed">${e.valor_hora != null ? `<b class="v">${fmt(e.valor_hora)}</b>`
-          : `<span class="falta">Falta</span>`}<button class="lapiz" data-vh="${e.id}" aria-label="Cambiar el valor hora de ${esc(e.nombre)}">${icono("lapiz")}</button></span>`
+          : e.fijo_semanal ? `<span class="det">—</span>` : `<span class="falta">Falta</span>`}<button class="lapiz" data-vh="${e.id}" aria-label="Cambiar el valor hora de ${esc(e.nombre)}">${icono("lapiz")}</button></span>`
+          : `<span class="det">—</span>`}</td>
+      <td class="n">${e.cobra_sueldo ? `<span class="valor-ed">${e.fijo_semanal ? `<b class="v">${fmt(e.fijo_semanal)}</b>` : `<span class="det">—</span>`}<button class="lapiz" data-fijo="${e.id}" aria-label="Cambiar el fijo por semana de ${esc(e.nombre)}">${icono("lapiz")}</button></span>`
           : `<span class="det">—</span>`}</td>
       <td class="c"><input type="checkbox" class="cobra" data-id="${e.id}"${e.cobra_sueldo ? " checked" : ""}
           aria-label="${esc(e.nombre)} cobra sueldo"></td></tr>`).join("")}</tbody></table></div>`
@@ -1120,6 +1129,14 @@ function pintarTablaEmpleadas(){
         { si: "Sacarle el sueldo", peligro: true })){ c.checked = true; return; }
     if(await guardarValor(`/api/empleados/${e.id}`, {cobra_sueldo: c.checked}))
       toast(c.checked ? `${e.nombre} cobra sueldo: falta su valor hora` : `${e.nombre} ya no cobra sueldo`);
+  });
+  // En cero se le saca el fijo.
+  cont.querySelectorAll("[data-fijo]").forEach(b => b.onclick = () => {
+    const e = V_EMPS.find(x => String(x.id) === b.dataset.fijo);
+    editarEnLugar(b, e.fijo_semanal, "$", async v => {
+      if(await guardarValor(`/api/empleados/${e.id}`, {fijo_semanal: v}))
+        toast(v ? `${e.nombre}: ${fmt(v)} por semana` : `${e.nombre}: sin fijo`);
+    });
   });
   cont.querySelectorAll("[data-vh]").forEach(b => b.onclick = () => {
     const e = V_EMPS.find(x => String(x.id) === b.dataset.vh);

@@ -39,10 +39,14 @@ def migrar():
         ("comprobantes", [("clave", "VARCHAR")]),
         ("pagos", [("clave", "VARCHAR")]),
         ("items", [("duracion_min", "INTEGER")]),
-        ("liquidaciones", [("descuentos", "INTEGER"), ("egreso2_id", "INTEGER")]),
+        ("liquidaciones", [("descuentos", "INTEGER"), ("egreso2_id", "INTEGER"),
+                           ("total_fijo", "INTEGER")]),
+        ("empleados", [("fijo_semanal", "INTEGER"), ("fijo_desde", "VARCHAR")]),
         ("horas_trabajadas", [("desde", "VARCHAR"), ("hasta", "VARCHAR"),
                               ("desde2", "VARCHAR"), ("hasta2", "VARCHAR"),
-                              ("falta", "BOOLEAN DEFAULT FALSE")]),
+                              ("falta", "BOOLEAN DEFAULT FALSE"),
+                              ("desde3", "VARCHAR"), ("hasta3", "VARCHAR"),
+                              ("desde4", "VARCHAR"), ("hasta4", "VARCHAR")]),
     ):
         existentes = [c["name"] for c in insp.get_columns(tabla)]
         for col, tipo in columnas:
@@ -268,6 +272,15 @@ def migrar():
         if "con_descuento" not in [c["name"] for c in insp.get_columns("senas")]:
             with engine.begin() as con:
                 con.execute(text("ALTER TABLE senas ADD COLUMN con_descuento BOOLEAN"))
+        if "negocio" not in [c["name"] for c in insp.get_columns("senas")]:
+            with engine.begin() as con:
+                con.execute(text("ALTER TABLE senas ADD COLUMN negocio VARCHAR"))
+        # Solo las que no tienen: las de antes eran todas de depilación, salvo
+        # las que ya se usaron en un ticket de peluquería.
+        with engine.begin() as con:
+            con.execute(text("UPDATE senas SET negocio = 'pelu' WHERE negocio IS NULL AND comprobante_id IN "
+                             "(SELECT id FROM comprobantes WHERE depilacion = FALSE)"))
+            con.execute(text("UPDATE senas SET negocio = 'depi' WHERE negocio IS NULL"))
 
 migrar()
 
@@ -452,6 +465,7 @@ class EmpleadoIn(BaseModel):
 class EmpleadoEdit(BaseModel):
     nombre: str | None = None; activo: bool | None = None
     valor_hora: int | None = None; cobra_sueldo: bool | None = None
+    fijo_semanal: int | None = None       # 0 lo saca
 class PinIn(BaseModel):
     pin: str | None = None               # None o vacío = le saca el código
 class EntrarSueldoIn(BaseModel):
@@ -512,6 +526,7 @@ class SenaIn(BaseModel):
     # descuento. `monto` queda para la API vieja.
     cliente_id: int; monto: int | None = None; valor: int | None = None
     forma_pago: str = "Efectivo"; alias: str | None = None; notas: str | None = None
+    negocio: str = "depi"                 # "pelu" o "depi"
 class TurnoIn(BaseModel):
     fecha: str | None = None; hora: str; cliente: str; cliente_id: int | None = None; servicio: str; peluquero: str | None = None; notas: str | None = None
     duracion_min: int = 30
@@ -1021,7 +1036,8 @@ def forma_comprobante(db, comp, pagos_precargados=None) -> str:
                                                _pago_cuenta()).all())
     if not pagos:
         return "A cuenta"
-    formas = {p.forma_pago for p in pagos}     # set: descarta repetidos
+    # La seña ya entró antes: seña más efectivo es un cobro en efectivo, no un mixto.
+    formas = {p.forma_pago for p in pagos if not p.sena_id} or {"Seña"}
     if len(formas) == 1:
         return next(iter(formas))              # "Efectivo" o "Transferencia"
     return "Pago mixto"
@@ -2085,7 +2101,6 @@ def resumen_pendiente(db, empleado, hasta: date | None = None) -> dict:
     ya_pagadas = {f for (f,) in db.query(models.HoraTrabajada.fecha).filter(
         models.HoraTrabajada.empleado_id == empleado.id,
         models.HoraTrabajada.liquidacion_id.isnot(None)).distinct()}
-    siempre = horario_de_siempre(db, empleado.id)
     for f, d in dias.items():
         # Con la pelu cerrada no se espera a nadie: el día no pide horas, y abrirlo
         # es de ella y solo acá. Lo que abre la agenda es la depilación, que no va.
@@ -2096,9 +2111,6 @@ def resumen_pendiente(db, empleado, hasta: date | None = None) -> dict:
         # comprobante, así que va marcado para que la dueña lo vea antes de pagar.
         d["sin_respaldo"] = bool(d["minutos"]) and not d["trabajos"]
         d["trabajos"].sort(key=lambda t: (t["numero"] or 0, t["id"] or 0))
-        # Lo que dice la agenda para ese día, para no tipear el horario de siempre.
-        d["sugerido"] = ([] if d["minutos"] or d["horas_pagadas"] else siempre if d["cerrado"]
-                         else [[x["desde"], x["hasta"]] for x in disponibilidad(db, empleado.id, f)["tramos"]][:2])
         listos = [t for t in d["trabajos"] if t["minutos"] > 0]
         d["minutos_trabajos"] = sum(t["minutos"] for t in listos)
         # Las horas de los trabajos a comisión ya se pagan con la comisión, así
@@ -2117,18 +2129,33 @@ def resumen_pendiente(db, empleado, hasta: date | None = None) -> dict:
     total_horas = sum(d["horas"] for d in lista)
     con_algo = [d["fecha"] for d in lista if d["minutos"] or d["trabajos"]] + [m["fecha"] for m in movs]
     faltan = [t for d in lista for t in d["trabajos"] if not t["minutos"]]
+    # El fijo se cobra por semana cerrada: cada viernes del período suma una.
+    fijo_sem = (empleado.fijo_semanal or 0) if empleado.cobra_sueldo else 0
+    viernes = []
+    if fijo_sem:
+        desde_pago = (date.fromisoformat(ultimo) + timedelta(days=1)).isoformat() if ultimo else ""
+        f = date.fromisoformat(max(desde_pago, empleado.fijo_desde or "", arranque or "")
+                               or relleno.isoformat())
+        while f.isoformat() <= tope:
+            if f.weekday() == 4: viernes.append(f.isoformat())
+            f += timedelta(days=1)
+    total_fijo = fijo_sem * len(viernes)
     return {
         "empleado": {"id": empleado.id, "nombre": empleado.nombre},
         "valor_hora": vh,
         "desde": min(con_algo) if con_algo else None,
+        # Desde cuándo corre lo que se le debe: el día después del último pago,
+        # o antes si se cargó algo tarde. Con nada pendiente también se dice.
+        "inicio": min([max(relleno.isoformat(), arranque or "")] + con_algo),
         "hasta": tope,
         "dias": lista,
         "movimientos": movs,
         "total_comisiones": total_com, "total_horas": total_horas,
-        "ganado": total_com + total_horas,
+        "ganado": total_com + total_horas + total_fijo,
+        "fijo_semanal": fijo_sem, "semanas_fijo": len(viernes), "total_fijo": total_fijo,
         "adelantos": adelantos, "productos": productos,
         "descuentos": adelantos + productos,
-        "total": total_com + total_horas - adelantos - productos,
+        "total": total_com + total_horas + total_fijo - adelantos - productos,
         "minutos_total": sum(d["minutos"] for d in lista),
         "minutos_comision": sum(d["minutos_trabajos"] for d in lista),
         "minutos_pagados": sum(d["minutos_pagados"] for d in lista),
@@ -2141,21 +2168,10 @@ def resumen_pendiente(db, empleado, hasta: date | None = None) -> dict:
         "dias_sin_horas": [d["fecha"] for d in lista if not d["minutos"] and d["trabajos"]
                            and not d["horas_pagadas"] and not d["cerrado"]],
         "sin_respaldo": sum(1 for d in lista if d["sin_respaldo"]),
-        "vacio": not con_algo,
+        "vacio": not con_algo and not total_fijo,
         "hoy": hoy.isoformat(),
         "arranque": arranque,
     }
-
-def horario_de_siempre(db, empleado_id: int) -> list[list[str]]:
-    """El horario fijo que más días se repite en su semana, para un día que no lo tiene."""
-    por_dia = {}
-    for h in (db.query(models.HorarioEmpleado)
-                .filter(models.HorarioEmpleado.empleado_id == empleado_id)
-                .order_by(models.HorarioEmpleado.desde)):
-        por_dia.setdefault(h.dia_semana, []).append((h.desde, h.hasta))
-    if not por_dia: return []
-    comun = Counter(tuple(t) for t in por_dia.values()).most_common(1)[0][0]
-    return [list(t) for t in comun[:2]]
 
 def movimientos_pendientes(db, empleado_id: int, tope: str) -> list[dict]:
     q = (db.query(models.MovimientoSueldo)
@@ -2699,7 +2715,8 @@ def cargar_horas(h: HorasIn, user = Depends(usuario_actual),
         db.add(fila)
     fila.minutos = minutos
     fila.falta = h.falta
-    (fila.desde, fila.hasta), (fila.desde2, fila.hasta2) = (tandas + [(None, None)] * 2)[:2]
+    ((fila.desde, fila.hasta), (fila.desde2, fila.hasta2), (fila.desde3, fila.hasta3),
+     (fila.desde4, fila.hasta4)) = (tandas + [(None, None)] * TANDAS_MAX)[:TANDAS_MAX]
     db.commit(); return {"ok": True, "minutos": minutos}
 
 def tuvo_trabajos(db, emp, dia: date) -> bool:
@@ -2714,19 +2731,22 @@ def _a_min(hhmm: str) -> int:
     h, m = hhmm.split(":")
     return int(h) * 60 + int(m)
 
+TANDAS_MAX = 4
+
 def validar_tandas(tandas) -> list[tuple[str, str]]:
-    """Una o dos tandas del mismo día, en orden y sin pisarse."""
-    if len(tandas) > 2: raise HTTPException(400, "Van como mucho dos tandas por día")
+    """De una a cuatro tandas del mismo día, en orden y sin pisarse."""
+    if len(tandas) > TANDAS_MAX: raise HTTPException(400, f"Van como mucho {TANDAS_MAX} tandas por día")
     salida = []
     for t in tandas:
         _valida_tramo(t.desde, t.hasta)
+        if salida and t.desde < salida[-1][1]:
+            raise HTTPException(400, "Una tanda empieza antes de que termine la anterior")
         salida.append((t.desde, t.hasta))
-    if len(salida) == 2 and salida[1][0] < salida[0][1]:
-        raise HTTPException(400, "La segunda tanda empieza antes de que termine la primera")
     return salida
 
 def tandas_de(h) -> list[list[str]]:
-    return [[a, b] for a, b in ((h.desde, h.hasta), (h.desde2, h.hasta2)) if a and b]
+    return [[a, b] for a, b in ((h.desde, h.hasta), (h.desde2, h.hasta2), (h.desde3, h.hasta3),
+                                (h.desde4, h.hasta4)) if a and b]
 
 @app.put("/api/sueldos/trabajo-minutos")
 def cargar_minutos_trabajo(m: MinutosTrabajoIn, user = Depends(usuario_actual),
@@ -2823,17 +2843,18 @@ def pagar_sueldos(datos: PagarIn, _ = Depends(solo_dueno), db: Session = Depends
         r = resumen_pendiente(db, emp, suyo)
         frenar_pago(emp, r)
         liq = models.Liquidacion(
-            empleado_id=emp.id, desde=r["desde"], hasta=r["hasta"],
+            empleado_id=emp.id, desde=r["desde"] or r["inicio"], hasta=r["hasta"],
             valor_hora=r["valor_hora"], comision_pct=None,
             minutos_total=r["minutos_total"], minutos_comision=r["minutos_comision"],
             minutos_pagados=r["minutos_pagados"],
             total_comisiones=r["total_comisiones"], total_horas=r["total_horas"],
+            total_fijo=r["total_fijo"] or None,
             descuentos=r["descuentos"], total=r["total"], notas=p.notas, parcial=False)
         db.add(liq); db.flush()
         sacar_foto(db, emp, r, liq)
         e1, e2 = sacar_de_caja(
             db, liq.total, p.forma_pago, p.efectivo,
-            concepto=f"Sueldo {emp.nombre} ({_dm(r['desde'])} a {_dm(r['hasta'])})",
+            concepto=f"Sueldo {emp.nombre} ({_dm(r['desde'] or r['inicio'])} a {_dm(r['hasta'])})",
             notas=p.notas, fecha=cuando,
             # Privado siempre y no según la marca del tipo: lo que se le paga a
             # la empleada no es asunto de la empleada.
@@ -2858,7 +2879,7 @@ def frenar_pago(emp, r):
     if r["dias_sin_horas"]:
         raise HTTPException(400, f"{emp.nombre}: falta el horario del " + ", ".join(
             _dm(f) for f in r["dias_sin_horas"]) + ". Sin horas, esos días se pagan solo por comisión.")
-    if r["minutos_pagados"] and not r["valor_hora"]:
+    if r["minutos_pagados"] and not r["valor_hora"] and not r["fijo_semanal"]:
         raise HTTPException(400, f"{emp.nombre} no tiene valor hora. Ponéselo en Valores y comisiones.")
     if r["vacio"] or not r["ganado"]:
         raise HTTPException(400, f"{emp.nombre} no tiene nada para cobrar hasta ese día")
@@ -3016,20 +3037,24 @@ def registro_sueldos(dias: int = 30, desde: str | None = None, hasta: str | None
                      _ = Depends(solo_dueno), db: Session = Depends(get_db)):
     """Horas en el local y trabajos con comisión de cada una, por semana de sábado a viernes.
 
-    Las semanas que toca el período de Reportes, enteras y no más de 26. Lo pagado
-    sale de la foto y lo pendiente del resumen en vivo: es el mismo trabajo.
+    Cuenta solo los días entre `desde` y `hasta`, y nunca antes del arranque de los
+    sueldos; las semanas de las puntas van recortadas. Lo pagado sale de la foto y
+    lo pendiente del resumen en vivo: es el mismo trabajo.
     """
     hoy = hoy_argentina()
+    arranque = arranque_sueldos(db)
     try:
         f_fin = min(date.fromisoformat(hasta), hoy) if hasta else hoy
         f_ini = (date.fromisoformat(desde) if desde
                  else f_fin - timedelta(days=(dias - 1) if dias > 0 and not hasta else 7 * 26))
     except ValueError:
         raise HTTPException(400, "Fecha inválida")
+    if arranque: f_ini = max(f_ini, date.fromisoformat(arranque))
+    f_ini = max(min(f_ini, f_fin), f_fin - timedelta(days=7 * 53 - 1))
     fin = ciclo_de(f_fin)[1]
-    inicio = max(ciclo_de(min(f_ini, f_fin))[0], fin - timedelta(days=7 * 26 - 1))
+    inicio = ciclo_de(f_ini)[0]
     semanas = (fin - inicio).days // 7 + 1
-    lim = (inicio.isoformat(), fin.isoformat())
+    lim = (f_ini.isoformat(), f_fin.isoformat())
     cual = lambda f: (date.fromisoformat(f) - inicio).days // 7
     salida = []
     for emp in db.query(models.Empleado).order_by(models.Empleado.nombre):
@@ -3053,10 +3078,11 @@ def registro_sueldos(dias: int = 30, desde: str | None = None, hasta: str | None
             s["trabajos"] += 1; s["minutos_trabajos"] += mins; s["comisiones"] += com
         if emp.cobra_sueldo or any(s["minutos"] or s["trabajos"] or s["faltas"] for s in sem):
             salida.append({"id": emp.id, "nombre": emp.nombre, "semanas": sem})
-    return {"semanas": [{"desde": (inicio + timedelta(days=7 * i)).isoformat(),
-                         "hasta": (inicio + timedelta(days=7 * i + 6)).isoformat(),
+    return {"semanas": [{"desde": max(inicio + timedelta(days=7 * i), f_ini).isoformat(),
+                         "hasta": min(inicio + timedelta(days=7 * i + 6), f_fin).isoformat(),
                          "en_curso": inicio + timedelta(days=7 * i) <= hoy <= inicio + timedelta(days=7 * i + 6)}
                         for i in range(semanas)],
+            "desde": f_ini.isoformat(), "hasta": f_fin.isoformat(), "arranque": arranque,
             "empleadas": salida}
 
 class ArranqueIn(BaseModel):
@@ -3198,7 +3224,7 @@ def listar_liquidaciones(empleado_id: int | None = None, limite: int = 20,
              "depilacion": bool(l.depilacion), "recaudado": l.recaudado, "gastos": l.gastos,
              "total_comisiones": l.total_comisiones, "total_horas": l.total_horas,
              "total": l.total, "notas": l.notas, "parcial": bool(l.parcial),
-             "descuentos": l.descuentos or 0,
+             "descuentos": l.descuentos or 0, "total_fijo": l.total_fijo or 0,
              "egreso_numero": l.egreso.numero if l.egreso else None,
              "forma_pago": forma_de_egresos(l.egreso, db.get(models.Egreso, l.egreso2_id) if l.egreso2_id else None)}
             for l in q.order_by(models.Liquidacion.cerrada.desc()).limit(limite)]
@@ -3228,7 +3254,7 @@ def detalle_liquidacion(liq_id: int, user = Depends(usuario_actual),
         "depilacion": bool(liq.depilacion), "recaudado": liq.recaudado, "gastos": liq.gastos,
         "total_comisiones": liq.total_comisiones, "total_horas": liq.total_horas,
         "total": liq.total, "notas": liq.notas, "parcial": bool(liq.parcial),
-        "descuentos": liq.descuentos or 0,
+        "descuentos": liq.descuentos or 0, "total_fijo": liq.total_fijo or 0,
         "egreso_numero": liq.egreso.numero if liq.egreso else None,
         "forma_pago": forma_de_egresos(liq.egreso, db.get(models.Egreso, liq.egreso2_id) if liq.egreso2_id else None),
         "movimientos": [mov_dict(m) for m in db.query(models.MovimientoSueldo)
@@ -3253,7 +3279,8 @@ def listar_empleados(todos: bool = False, user = Depends(usuario_actual), db: Se
              "cobra_sueldo": bool(e.cobra_sueldo),
              "tiene_pin": bool(e.codigo or e.pin_hash),
              "codigo": e.codigo if dueno else None,
-             "valor_hora": e.valor_hora if dueno else None}
+             "valor_hora": e.valor_hora if dueno else None,
+             "fijo_semanal": e.fijo_semanal if dueno else None}
             for e in q.order_by(models.Empleado.nombre)]
 
 @app.post("/api/empleados")
@@ -3291,13 +3318,23 @@ def editar_empleado(emp_id: int, cambios: EmpleadoEdit, _ = Depends(solo_dueno),
     if cambios.cobra_sueldo is not None:
         e.cobra_sueldo = cambios.cobra_sueldo
         # La que no cobra sueldo no tiene valor hora: no queda uno viejo dando vueltas.
-        if not e.cobra_sueldo: e.valor_hora = None
+        if not e.cobra_sueldo: e.valor_hora = e.fijo_semanal = e.fijo_desde = None
     if cambios.valor_hora is not None:
         if not e.cobra_sueldo:
             raise HTTPException(400, f"{e.nombre} no cobra sueldo: tildalo primero")
         if not 0 <= cambios.valor_hora <= 10_000_000:
             raise HTTPException(400, "Ese valor hora no parece un número real")
         e.valor_hora = cambios.valor_hora
+    if cambios.fijo_semanal is not None:
+        if not e.cobra_sueldo:
+            raise HTTPException(400, f"{e.nombre} no cobra sueldo: tildalo primero")
+        if not 0 <= cambios.fijo_semanal <= 100_000_000:
+            raise HTTPException(400, "Ese monto no parece un número real")
+        # Rige desde la semana en que se pone: las de antes se pagaron como se pagaron.
+        if cambios.fijo_semanal and not e.fijo_semanal:
+            e.fijo_desde = ciclo_de(hoy_argentina())[0].isoformat()
+        e.fijo_semanal = cambios.fijo_semanal or None
+        if not e.fijo_semanal: e.fijo_desde = None
     if cambios.activo is not None:
         e.activo = cambios.activo
     db.commit(); return {"ok": True}
@@ -3554,15 +3591,14 @@ def proximo_turno(cliente_id: int, _ = Depends(usuario_actual), db: Session = De
 
 # ---------- catalogo (admin: dueña y empleado) ----------
 def _no_es_sena(nombre: str):
-    """Una seña no es un ítem del catálogo.
+    """Una seña no es un ítem, ni del catálogo ni suelto en un ticket.
 
-    Cargada como ítem SUMA al ticket en vez de descontar, y después la seña de
-    verdad descuenta aparte. Se toma con "+ Agregar seña", que es lo que la deja
-    como plata a favor.
+    Cargada como ítem SUMA al ticket en vez de descontar: es un cobro de
+    peluquería con otro nombre. Por palabra y no el nombre entero: "Seña turno".
     """
-    if _plano(nombre).strip().rstrip("s") == "sena":
-        raise HTTPException(400, "La seña no es un ítem: cargá el trabajo que se hizo y "
-                                 "tomá la seña con \"+ Agregar seña\", que la descuenta.")
+    if re.search(r"\bsenas?\b", _plano(nombre)):
+        raise HTTPException(400, "La seña no es un ítem: se toma con \"+ Seña\" en Facturar "
+                                 "o en Depilación, y se descuenta sola al cobrar.")
 
 @app.post("/api/items")
 def crear_item(item: ItemIn, user = Depends(usuario_actual), db: Session = Depends(get_db)):
@@ -3992,6 +4028,9 @@ def crear_comprobante(c: ComprobanteIn, user = Depends(usuario_actual), db: Sess
     if ya: return _repetido(db, ya, c)
     if c.tipo not in ("ticket", "presupuesto"): raise HTTPException(400, "Tipo inválido")
     if not c.lineas: raise HTTPException(400, "El comprobante no tiene líneas")
+    for ln in c.lineas:
+        if not ln.item_id: _no_es_sena(ln.nombre)
+    for ex in c.extras: _no_es_sena(ex.concepto)
     nombre_cli = None
     if c.cliente_id:
         cli = db.get(models.Cliente, c.cliente_id)
@@ -4667,6 +4706,7 @@ def _sena_json(s, nombre=None, usado: int = 0, estuvo_en: list | None = None):
             "fecha": hora_argentina(s.fecha).strftime("%d/%m/%Y"),
             "hora": hora_argentina(s.fecha).strftime("%H:%M"),
             "monto": s.monto, "forma_pago": s.forma_pago, "alias": s.alias,
+            "negocio": s.negocio or "depi",
             "notas": s.notas, "usada": s.comprobante_id is not None,
             "comprobante_id": s.comprobante_id,
             # El número del ticket, no su id: el id no está escrito en ningún papel.
@@ -4682,14 +4722,22 @@ def _sena_json(s, nombre=None, usado: int = 0, estuvo_en: list | None = None):
             "parcial": bool(usado) and libre > 0,
             "estuvo_en": estuvo_en or []}
 
-def senas_libres(db, cliente_id: int):
-    """Las que todavía no se usaron. Se aplican todas juntas: si señó dos turnos,
-    las dos son plata suya y elegir cuál sería una decisión sin sentido."""
+def senas_libres(db, cliente_id: int, negocio: str):
+    """Las que todavía no se usaron, de ese negocio. Se aplican todas juntas: si
+    señó dos turnos, las dos son plata suya y elegir cuál no tiene sentido."""
     return (db.query(models.Sena)
               .filter(models.Sena.cliente_id == cliente_id,
+                      _negocio_sena() == negocio,
                       models.Sena.comprobante_id.is_(None),
                       _no_privado(models.Sena.anulada))
               .order_by(models.Sena.fecha).all())
+
+def _negocio_sena():
+    # Un backup viejo restaurado la trae en NULL hasta el próximo migrar(): es de depilación.
+    return func.coalesce(models.Sena.negocio, "depi")
+
+def negocio_de(comp) -> str:
+    return "depi" if comp.depilacion else "pelu"
 
 @app.post("/api/senas")
 def crear_sena(datos: SenaIn, user = Depends(usuario_actual), db: Session = Depends(get_db)):
@@ -4699,8 +4747,14 @@ def crear_sena(datos: SenaIn, user = Depends(usuario_actual), db: Session = Depe
     forma = forma_de_pago(db, datos.forma_pago or "Efectivo")
     monto = datos.monto if datos.valor is None else datos.valor
     if not monto or monto <= 0: raise HTTPException(400, "El monto tiene que ser positivo")
+    if datos.negocio not in ("pelu", "depi"):
+        raise HTTPException(400, "Decí si la seña es de peluquería o de depilación")
+    # En peluquería la seña en efectivo lleva el 10%, como todo lo que se paga en
+    # efectivo: `valor` es lo que vale y entra el 10% menos. En depilación entra entera.
+    con_descuento = datos.negocio == "pelu" and forma == "Efectivo" and datos.valor is not None
+    if con_descuento: monto = (datos.valor * 9 + 5) // 10
     s = models.Sena(numero=siguiente_numero_sena(db), cliente_id=cli.id, monto=monto,
-                    forma_pago=forma,
+                    forma_pago=forma, negocio=datos.negocio, con_descuento=con_descuento,
                     alias=(datos.alias or "").strip() or None,
                     notas=(datos.notas or "").strip() or None,
                     usuario=user.get("usuario", "?"))
@@ -4708,11 +4762,12 @@ def crear_sena(datos: SenaIn, user = Depends(usuario_actual), db: Session = Depe
     return _sena_json(s, cli.nombre)
 
 @app.get("/api/senas")
-def listar_senas(cliente_id: int | None = None, solo_libres: bool = False,
+def listar_senas(cliente_id: int | None = None, solo_libres: bool = False, de: str | None = None,
                  _ = Depends(usuario_actual), db: Session = Depends(get_db)):
     q = db.query(models.Sena, models.Cliente.nombre).join(
         models.Cliente, models.Cliente.id == models.Sena.cliente_id)
     if cliente_id: q = q.filter(models.Sena.cliente_id == cliente_id)
+    if de: q = q.filter(_negocio_sena() == de)
     if solo_libres:
         q = q.filter(models.Sena.comprobante_id.is_(None), _no_privado(models.Sena.anulada))
     filas = q.order_by(models.Sena.fecha.desc()).limit(300).all()
@@ -4789,13 +4844,11 @@ def sena_saldado(sena, comp, saldo: int, libre: int | None = None) -> tuple[int,
 def _aplicar_senas(db, comp) -> tuple[int, int]:
     """Usa las señas libres del cliente como abono. No hace commit.
 
-    Solo en depilación, que es donde se señan los turnos: puesta en un ticket de
-    peluquería le gasta a la clienta la plata de la jornada que viene. Separado
-    del endpoint porque el cobro de depilación va en el mismo pedido que lo crea.
+    Solo las del negocio del ticket: una de depilación puesta en un corte le gasta
+    a la clienta la plata de la jornada que viene, y al revés.
     """
-    if not comp.depilacion: return 0, 0
     aplicadas, total = 0, 0
-    libres = senas_libres(db, comp.cliente_id)
+    libres = senas_libres(db, comp.cliente_id, negocio_de(comp))
     usado = usado_de_senas(db, [s.id for s in libres])
     for s in libres:
         saldo = estado_comprobante(db, comp)["saldo"]
@@ -4823,9 +4876,7 @@ def aplicar_senas(comp_id: int, _ = Depends(usuario_actual), db: Session = Depen
     if not comp or not comp.activo: raise HTTPException(404, "Comprobante no existe")
     if comp.tipo != "ticket": raise HTTPException(400, "Solo se cobran tickets, no presupuestos")
     if not comp.cliente_id: raise HTTPException(400, "El comprobante no tiene cliente registrado")
-    if not comp.depilacion:
-        raise HTTPException(400, "Las señas se usan solo en depilación")
-    if not senas_libres(db, comp.cliente_id):
+    if not senas_libres(db, comp.cliente_id, negocio_de(comp)):
         raise HTTPException(400, "Esa clienta no tiene señas sin usar")
     aplicadas, total = _aplicar_senas(db, comp)
     db.commit()
@@ -5746,7 +5797,8 @@ def armar_backup(db) -> dict:
             # propia pantalla de sueldos hasta que la dueña los vuelva a cargar.
             {"id": e.id, "nombre": e.nombre, "activo": e.activo,
              "pin_salt": e.pin_salt, "pin_hash": e.pin_hash, "codigo": e.codigo,
-             "valor_hora": e.valor_hora, "cobra_sueldo": bool(e.cobra_sueldo)}
+             "valor_hora": e.valor_hora, "cobra_sueldo": bool(e.cobra_sueldo),
+             "fijo_semanal": e.fijo_semanal, "fijo_desde": e.fijo_desde}
             for e in db.query(models.Empleado).all()
         ],
         "liquidaciones": [
@@ -5758,7 +5810,7 @@ def armar_backup(db) -> dict:
              "total_comisiones": l.total_comisiones, "total_horas": l.total_horas,
              "total": l.total, "notas": l.notas, "egreso_id": l.egreso_id,
              "parcial": bool(l.parcial), "sesion_id": l.sesion_id,
-             "descuentos": l.descuentos, "egreso2_id": l.egreso2_id}
+             "descuentos": l.descuentos, "egreso2_id": l.egreso2_id, "total_fijo": l.total_fijo}
             for l in db.query(models.Liquidacion).order_by(models.Liquidacion.id).all()
         ],
         "movimientos_sueldo": [
@@ -5775,7 +5827,8 @@ def armar_backup(db) -> dict:
         "horas_trabajadas": [
             {"id": h.id, "empleado_id": h.empleado_id, "fecha": h.fecha,
              "minutos": h.minutos, "desde": h.desde, "hasta": h.hasta,
-             "desde2": h.desde2, "hasta2": h.hasta2, "falta": bool(h.falta),
+             "desde2": h.desde2, "hasta2": h.hasta2, "desde3": h.desde3, "hasta3": h.hasta3,
+             "desde4": h.desde4, "hasta4": h.hasta4, "falta": bool(h.falta),
              "liquidacion_id": h.liquidacion_id,
              "cargado": _iso_utc(h.cargado)}
             for h in db.query(models.HoraTrabajada).order_by(models.HoraTrabajada.id).all()
@@ -5827,6 +5880,7 @@ def armar_backup(db) -> dict:
         "senas": [
             {"id": x.id, "numero": x.numero, "cliente_id": x.cliente_id, "fecha": _iso_utc(x.fecha),
              "monto": x.monto, "forma_pago": x.forma_pago, "con_descuento": bool(x.con_descuento),
+             "negocio": x.negocio,
              "alias": x.alias, "notas": x.notas, "comprobante_id": x.comprobante_id,
              "anulada": x.anulada, "usuario": x.usuario,
              "anulado_por": x.anulado_por, "anulado_motivo": x.anulado_motivo,
