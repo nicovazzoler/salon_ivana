@@ -445,3 +445,30 @@ def test_la_sena_de_depilacion_en_efectivo_entra_entera(db, api):
     s = api.post("/api/senas", json={"cliente_id": cli.id, "valor": 10000, "negocio": "depi",
                                      "forma_pago": "Efectivo"}).json()
     assert (s["monto"], s["valor"]) == (10000, 10000)
+
+
+def test_un_precio_irreal_se_rebota(db, api):
+    """Una tecla que se quedó apretada: sin tope, PostgreSQL lo rebotaba con un 500."""
+    a_mano = {"tipo": "ticket", "cliente_nombre": "Mostrador", "forma_pago": "efectivo",
+              "lineas": [{"item_id": None, "nombre": "Protector", "cantidad": 1,
+                          "precio_custom": 8 * 10**30}]}
+    r = api.post("/api/comprobantes", json=a_mano)
+    assert r.status_code == 400 and "no parece real" in r.json()["detail"]
+    extra = ticket(un_item(db), extras=[{"concepto": "Envío", "monto": 50_000_000}])
+    assert api.post("/api/comprobantes", json=extra).status_code == 400
+    assert cuantos(db, models.Comprobante) == 0
+    assert api.post("/api/items", json={"categoria": "Cortes", "nombre": "Corte",
+                                        "precio": 20_000_000}).status_code == 400
+
+
+def test_un_nombre_larguisimo_se_rebota(db, api):
+    largo = "Protector " * 10
+    a_mano = {"tipo": "ticket", "cliente_nombre": "Mostrador", "forma_pago": "efectivo",
+              "lineas": [{"item_id": None, "nombre": largo, "cantidad": 1, "precio_custom": 8000}]}
+    r = api.post("/api/comprobantes", json=a_mano)
+    assert r.status_code == 400 and "hasta 60 letras" in r.json()["detail"]
+    assert api.post("/api/items", json={"categoria": "Productos", "nombre": largo,
+                                        "precio": 8000}).status_code == 400
+    assert api.post("/api/clientes", json={"nombre": "Ana " * 30}).status_code == 400
+    a_mano["lineas"][0]["nombre"] = "Protector térmico"
+    assert api.post("/api/comprobantes", json=a_mano).status_code == 200

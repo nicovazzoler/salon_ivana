@@ -447,11 +447,11 @@ function fichaItem(it){
     </div>
     <div class="ficha-campos">
       <div class="campo ancho"><label>Nombre</label>
-        <input class="f-nombre" type="text" placeholder="Ej: Corte de puntas"></div>
+        <input class="f-nombre" type="text" maxlength="60" placeholder="Ej: Corte de puntas"></div>
       <div class="campo"><label>Precio en efectivo</label>
         <input class="f-precio" type="number" min="0" inputmode="numeric" placeholder="0"></div>
       <div class="campo"><label>Categoría</label>
-        <input class="f-cat" list="cats" placeholder="existente o nueva"></div>
+        <input class="f-cat" list="cats" maxlength="60" placeholder="existente o nueva"></div>
       <div class="campo"><label>Duración (min)</label>
         <input class="f-dur" type="number" min="0" max="720" step="5" inputmode="numeric" placeholder="Ej: 45"></div>
     </div>
