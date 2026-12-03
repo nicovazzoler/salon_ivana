@@ -459,3 +459,16 @@ def test_un_precio_irreal_se_rebota(db, api):
     assert cuantos(db, models.Comprobante) == 0
     assert api.post("/api/items", json={"categoria": "Cortes", "nombre": "Corte",
                                         "precio": 20_000_000}).status_code == 400
+
+
+def test_un_nombre_larguisimo_se_rebota(db, api):
+    largo = "Protector " * 10
+    a_mano = {"tipo": "ticket", "cliente_nombre": "Mostrador", "forma_pago": "efectivo",
+              "lineas": [{"item_id": None, "nombre": largo, "cantidad": 1, "precio_custom": 8000}]}
+    r = api.post("/api/comprobantes", json=a_mano)
+    assert r.status_code == 400 and "hasta 60 letras" in r.json()["detail"]
+    assert api.post("/api/items", json={"categoria": "Productos", "nombre": largo,
+                                        "precio": 8000}).status_code == 400
+    assert api.post("/api/clientes", json={"nombre": "Ana " * 30}).status_code == 400
+    a_mano["lineas"][0]["nombre"] = "Protector térmico"
+    assert api.post("/api/comprobantes", json=a_mano).status_code == 200

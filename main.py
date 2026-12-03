@@ -870,6 +870,14 @@ FORMAS_COMPROBANTE = ("efectivo", "transfer", "mixto", "cuenta")
 # que se quedó apretada. Sin tope llegaba a la base y PostgreSQL lo rebotaba con un 500.
 TOPE_PRECIO = 10_000_000
 
+# El papel tiene 48 columnas: un nombre más largo que esto ocupa media hoja.
+LARGO_NOMBRE = 60
+LARGO_CLIENTE = 80
+
+def exigir_largo(texto: str | None, maximo: int, que: str) -> None:
+    if texto and len(texto.strip()) > maximo:
+        raise HTTPException(400, f"{que} es muy largo: van hasta {maximo} letras")
+
 def exigir_precio_real(precio: int, que: str) -> None:
     if precio > TOPE_PRECIO:
         raise HTTPException(400, f"El precio de {que} no parece real: es más de $10.000.000")
@@ -881,8 +889,10 @@ def validar_numeros(c) -> None:
         raise HTTPException(400, f'"{c.forma_pago}" no es una forma de cobro')
     if not 0 <= (c.descuento_pct or 0) <= 100:
         raise HTTPException(400, "El descuento va de 0 a 100%")
+    exigir_largo(c.cliente_nombre, LARGO_CLIENTE, "El nombre del cliente")
     for ln in c.lineas:
         que = ln.nombre or "una línea"
+        if not ln.item_id: exigir_largo(ln.nombre, LARGO_NOMBRE, "El nombre del ítem")
         if ln.cantidad < 1: raise HTTPException(400, f"La cantidad de {que} tiene que ser al menos 1")
         if (ln.ajuste_pct or 0) < -100: raise HTTPException(400, f"El ajuste de {que} no puede bajar de −100%")
         if not ln.item_id and (ln.precio_custom is None or ln.precio_custom <= 0):
@@ -894,6 +904,7 @@ def validar_numeros(c) -> None:
         if (ex.monto or 0) < 0:
             raise HTTPException(400, f'El extra "{ex.concepto}" no puede ser negativo: los descuentos van en la lista de descuentos')
         exigir_precio_real(ex.monto or 0, f'el extra "{ex.concepto}"')
+        exigir_largo(ex.concepto, LARGO_NOMBRE, "El concepto del extra")
 
 def calcular_transfer(precio_efectivo: int) -> int:
     """Precio de transferencia = efectivo x 1.1111, redondeado PARA ARRIBA a múltiplo de 100."""
@@ -3454,6 +3465,7 @@ def crear_cliente(cli: ClienteIn, _ = Depends(usuario_actual), db: Session = Dep
     nombre = nombre_propio(cli.nombre)
     if not nombre:
         raise HTTPException(400, "El nombre no puede estar vacío")
+    exigir_largo(nombre, LARGO_CLIENTE, "El nombre")
     # ¿ya existe un cliente activo con ese nombre? (sin distinguir mayúsculas)
     existe = db.query(models.Cliente).filter(
         func.lower(models.Cliente.nombre) == nombre.lower(),
@@ -3522,6 +3534,7 @@ def editar_cliente(cliente_id: int, cambios: ClienteEdit, _ = Depends(usuario_ac
     if cambios.nombre is not None:
         nombre = nombre_propio(cambios.nombre)
         if not nombre: raise HTTPException(400, "El nombre no puede quedar vacío")
+        exigir_largo(nombre, LARGO_CLIENTE, "El nombre")
         existe = db.query(models.Cliente).filter(
             func.lower(models.Cliente.nombre) == nombre.lower(),
             models.Cliente.activo == True,
@@ -3615,6 +3628,8 @@ def _no_es_sena(nombre: str):
 @app.post("/api/items")
 def crear_item(item: ItemIn, user = Depends(usuario_actual), db: Session = Depends(get_db)):
     _no_es_sena(item.nombre)
+    exigir_largo(item.nombre, LARGO_NOMBRE, "El nombre")
+    exigir_largo(item.categoria, LARGO_NOMBRE, "La categoría")
     precio = item.precio
     if item.precio_transfer:
         # El mismo lector que el script de la lista: busca el efectivo que vuelve
@@ -3642,9 +3657,12 @@ def crear_item(item: ItemIn, user = Depends(usuario_actual), db: Session = Depen
 def editar_item(item_id: int, cambios: ItemEdit, user = Depends(usuario_actual), db: Session = Depends(get_db)):
     item = db.get(models.Item, item_id)
     if not item: raise HTTPException(404, "Item no existe")
-    if cambios.categoria is not None: item.categoria = cambios.categoria.strip()
+    if cambios.categoria is not None:
+        exigir_largo(cambios.categoria, LARGO_NOMBRE, "La categoría")
+        item.categoria = cambios.categoria.strip()
     if cambios.nombre is not None:
         _no_es_sena(cambios.nombre)
+        exigir_largo(cambios.nombre, LARGO_NOMBRE, "El nombre")
         item.nombre = cambios.nombre.strip()
     if cambios.precio is not None:
         exigir_precio_real(cambios.precio, item.nombre)

@@ -1244,10 +1244,10 @@ function cartelAgregarComision(){
       const zona = f.querySelector("#agrZona");
       const dibujar = () => {
         if(creando){
-          zona.innerHTML = `<div class="campo"><label for="nNom">Nombre</label><input id="nNom" value="${esc(creando.nombre)}"></div>
+          zona.innerHTML = `<div class="campo"><label for="nNom">Nombre</label><input id="nNom" maxlength="60" value="${esc(creando.nombre)}"></div>
             <div class="dos-campos">
               <div class="campo"><label for="nPrecio">Precio en efectivo</label><input id="nPrecio" inputmode="numeric" placeholder="$0"></div>
-              <div class="campo"><label for="nCat">Categoría</label><input id="nCat" placeholder="existente o nueva"></div>
+              <div class="campo"><label for="nCat">Categoría</label><input id="nCat" maxlength="60" placeholder="existente o nueva"></div>
               <div class="campo"><label for="nDur">Duración (min)</label><input id="nDur" type="number" min="0" max="720" step="5" inputmode="numeric" placeholder="Ej: 45"></div>
               <div class="campo"><label for="nPct">Comisión</label><input id="nPct" inputmode="numeric" placeholder="%"></div>
             </div>

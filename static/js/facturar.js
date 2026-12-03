@@ -494,7 +494,7 @@ function renderTicket(){
 
     row.innerHTML=`
       ${editando
-        ?`<input class="nombre-item-extra" placeholder="Nombre del ítem" value="${esc(l.nombre)}">
+        ?`<input class="nombre-item-extra" maxlength="60" placeholder="Nombre del ítem" value="${esc(l.nombre)}">
           <div class="precio-extra-box"><span class="pfx">$</span><input class="precio-item-extra" inputmode="numeric" maxlength="9" placeholder="Precio efvo." value="${l.precio>0?l.precio:''}"></div>
           <span class="transfer-vivo">transf ${fmt(l.precioTransfer)}</span>
           <button class="check-item-extra" title="Listo" aria-label="Listo">${icono("guardar")}</button>`

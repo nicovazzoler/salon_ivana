@@ -47,7 +47,7 @@
       <div class="fila" style="margin-top:8px;">
         <label>Cliente <span style="color:var(--danger);">*</span></label>
           <div style="position:relative;flex:1;">
-          <input id="cliente" autocomplete="off" placeholder="Nombre del cliente (obligatorio)" style="width:100%;">
+          <input id="cliente" autocomplete="off" maxlength="80" placeholder="Nombre del cliente (obligatorio)" style="width:100%;">
           <div id="cliDrop" class="cli-drop" style="display:none;"></div>
           <div id="notaCliente" class="nota-cliente" style="display:none;"></div>
         </div>
@@ -91,7 +91,7 @@
         <summary>+ Cargo aparte <span class="aclara">(ningún descuento lo toca)</span></summary>
         <div id="listaExtras"></div>
         <div class="fila alta-extra">
-          <input id="exConcepto" placeholder="Concepto (ej: traslado)">
+          <input id="exConcepto" maxlength="60" placeholder="Concepto (ej: traslado)">
           <div class="monto-box"><span class="pfx">$</span><input id="exMonto" type="number" inputmode="numeric" placeholder="0"></div>
           <button class="b-ok" id="btnAddExtra">Sumar</button>
         </div>

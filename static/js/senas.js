@@ -45,7 +45,7 @@ function panelSena(clienteId, nombre, alGuardar, negocio){
     </div>
     <div class="campos">
       ${eligeCliente ? `<div class="campo ancho sCli"><label>Cliente</label>
-        <input class="sNombre" autocomplete="off" placeholder="Buscar o escribir el nombre">
+        <input class="sNombre" autocomplete="off" maxlength="80" placeholder="Buscar o escribir el nombre">
         <div class="cli-drop sDrop"></div></div>` : ""}
       <div class="campo"><label>De cuánto es</label>
         <input type="number" class="sMonto" min="1" inputmode="numeric" placeholder="0"></div>
