@@ -380,6 +380,7 @@ function agregarExtra(){
   if(!concepto){ toast("Poné un concepto"); return; }
   if(monto<=0){ toast("El monto tiene que ser mayor a 0"); return; }
   if(esSena(concepto)){ toast(NO_ES_SENA); return; }
+  if(monto > TOPE_PRECIO){ toast(PRECIO_IRREAL); return; }
   EXTRAS.push({concepto, monto});
   $("#exConcepto").value=""; $("#exMonto").value="";
   renderExtras(); actualizarTotales(); guardarBorrador();
@@ -457,12 +458,16 @@ function agregarItem(){
 // Precio transferencia = efectivo x 1,1111 redondeado hacia arriba a múltiplo de 100.
 // (Mismo criterio que el backend en config_extra.calcular_transfer.)
 const calcularTransfer = precioEfvo => Math.ceil((precioEfvo||0) * 1.1111 / 100) * 100;
+// El mismo TOPE_PRECIO del backend: más que eso es una tecla que se quedó apretada.
+const TOPE_PRECIO = 10000000;
+const PRECIO_IRREAL = "Ese precio no parece real: es más de $10.000.000";
 
 // Confirma un ítem extra: valida, lo deja fijo y sale del modo edición.
 function guardarItemExtra(l){
   l.nombre = (l.nombre || "").trim();
   if(l.nombre === "" || !(l.precio > 0)){ toast("Completá nombre y precio del ítem"); return; }
   if(esSena(l.nombre)){ toast(NO_ES_SENA); return; }
+  if(l.precio > TOPE_PRECIO){ toast(PRECIO_IRREAL); return; }
   l.precioEditado = true;
   l.editando = false;
   renderTicket();
@@ -490,7 +495,7 @@ function renderTicket(){
     row.innerHTML=`
       ${editando
         ?`<input class="nombre-item-extra" placeholder="Nombre del ítem" value="${esc(l.nombre)}">
-          <div class="precio-extra-box"><span class="pfx">$</span><input class="precio-item-extra" inputmode="numeric" placeholder="Precio efvo." value="${l.precio>0?l.precio:''}"></div>
+          <div class="precio-extra-box"><span class="pfx">$</span><input class="precio-item-extra" inputmode="numeric" maxlength="9" placeholder="Precio efvo." value="${l.precio>0?l.precio:''}"></div>
           <span class="transfer-vivo">transf ${fmt(l.precioTransfer)}</span>
           <button class="check-item-extra" title="Listo" aria-label="Listo">${icono("guardar")}</button>`
         : esExtra

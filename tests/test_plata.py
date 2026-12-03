@@ -352,7 +352,7 @@ def test_base_comision_baja_con_el_descuento_del_comprobante():
 # ---------------------------------------------------------------------------
 
 def _pedido(forma="efectivo", descuento=0, extras=(), **linea):
-    ln = dict(item_id=None, nombre="Corte", cantidad=1, precio_custom=1000, ajuste_pct=0)
+    ln = dict(item_id=None, nombre="Corte", cantidad=1, precio_custom=1000, ajuste_pct=0, ajuste_monto=0)
     ln.update(linea)
     return SimpleNamespace(forma_pago=forma, descuento_pct=descuento, lineas=[SimpleNamespace(**ln)],
                            extras=[SimpleNamespace(concepto="Extra", monto=m) for m in extras])

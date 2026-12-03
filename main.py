@@ -866,6 +866,14 @@ def _busca(col, texto: str):
 
 FORMAS_COMPROBANTE = ("efectivo", "transfer", "mixto", "cuenta")
 
+# Más que esto por unidad no se cobra nada en el local: un precio así es una tecla
+# que se quedó apretada. Sin tope llegaba a la base y PostgreSQL lo rebotaba con un 500.
+TOPE_PRECIO = 10_000_000
+
+def exigir_precio_real(precio: int, que: str) -> None:
+    if precio > TOPE_PRECIO:
+        raise HTTPException(400, f"El precio de {que} no parece real: es más de $10.000.000")
+
 def validar_numeros(c) -> None:
     """Los topes de un comprobante nuevo. Las pantallas ya los ponen, pero la
     cuenta de la plata no puede depender de que la pantalla los ponga."""
@@ -879,9 +887,13 @@ def validar_numeros(c) -> None:
         if (ln.ajuste_pct or 0) < -100: raise HTTPException(400, f"El ajuste de {que} no puede bajar de −100%")
         if not ln.item_id and (ln.precio_custom is None or ln.precio_custom <= 0):
             raise HTTPException(400, f"Falta el precio de {que}")
+        if ln.precio_custom: exigir_precio_real(ln.precio_custom, que)
+        if ln.ajuste_monto: exigir_precio_real(abs(ln.ajuste_monto), f"el ajuste de {que}")
+        if ln.cantidad > 1000: raise HTTPException(400, f"La cantidad de {que} no parece real")
     for ex in c.extras:
         if (ex.monto or 0) < 0:
             raise HTTPException(400, f'El extra "{ex.concepto}" no puede ser negativo: los descuentos van en la lista de descuentos')
+        exigir_precio_real(ex.monto or 0, f'el extra "{ex.concepto}"')
 
 def calcular_transfer(precio_efectivo: int) -> int:
     """Precio de transferencia = efectivo x 1.1111, redondeado PARA ARRIBA a múltiplo de 100."""
@@ -3615,6 +3627,7 @@ def crear_item(item: ItemIn, user = Depends(usuario_actual), db: Session = Depen
             raise HTTPException(400, f"Con {item.precio_transfer} no cierra la cuenta "
                                      "de las dos listas. Probá con un precio redondo.")
     if precio <= 0: raise HTTPException(400, "Falta el precio")
+    exigir_precio_real(precio, item.nombre.strip())
     con_comision = bool(item.es_comision and item.comision_pct) and not item.es_depilacion
     if con_comision: exigir_dueno_comision(user)
     nuevo = models.Item(categoria=item.categoria.strip(), nombre=item.nombre.strip(),
@@ -3634,6 +3647,7 @@ def editar_item(item_id: int, cambios: ItemEdit, user = Depends(usuario_actual),
         _no_es_sena(cambios.nombre)
         item.nombre = cambios.nombre.strip()
     if cambios.precio is not None:
+        exigir_precio_real(cambios.precio, item.nombre)
         item.precio = cambios.precio
         item.precio_transfer = calcular_transfer(cambios.precio)
     if cambios.activo is not None: item.activo = cambios.activo
