@@ -210,6 +210,7 @@ const ICONOS = {
   flecha: '<path d="m9 18 6-6-6-6"/>',
   billete: '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/>',
   bolsa: '<path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/>',
+  buscar: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
 };
 function icono(nombre){
   return `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"`
@@ -245,6 +246,63 @@ function aPesos(texto, conSigno = false){
   if(!/^[-−+]?\s*\$?\s*[\d.\s]*(,\d*)?$/.test(t)) return 0;
   const n = parseInt(t.split(",")[0].replace(/\D/g, ""), 10) || 0;
   return conSigno && /^[-−]/.test(t) ? -n : n;
+}
+
+// Precio transferencia = efectivo × 1,1111 para arriba a múltiplo de 100, como calcular_transfer() del backend
+const calcularTransfer = precioEfvo => Math.ceil((precioEfvo||0) * 1.1111 / 100) * 100;
+
+const duracionTexto = m => m < 60 ? `${m} min` : `${Math.floor(m/60)} h${m % 60 ? " " + String(m % 60).padStart(2, "0") : ""}`;
+
+// Un casillero de plata que se va escribiendo con los puntos de miles
+function enPesos(input, alCambiar){
+  input.addEventListener("input", () => {
+    const v = aPesos(input.value);
+    input.value = v ? v.toLocaleString("es-AR") : "";
+    if(alCambiar) alCambiar(v);
+  });
+}
+
+/* El panel para editar una cosa sin abrir casilleros en la lista: al costado,
+   desde abajo en el celular, o en el medio con `centro`. Uno solo a la vez. */
+function abrirPanel({ titulo, sub = "", cuerpo, pie, centro = false, alCerrar }){
+  document.querySelectorAll(".panel-lat, .velo").forEach(e => e.remove());
+  const velo = document.createElement("div");
+  velo.className = "velo";
+  const panel = document.createElement("aside");
+  panel.className = "panel-lat" + (centro ? " centro" : "");
+  panel.setAttribute("role", "dialog");
+  panel.setAttribute("aria-modal", "true");
+  panel.innerHTML = `<div class="panel-cab"><h3></h3>
+      <button type="button" class="cerrar" aria-label="Cerrar">${icono("cruz")}</button></div>
+    ${sub ? '<p class="panel-sub"></p>' : ""}<div class="panel-cuerpo">${cuerpo}</div><div class="panel-pie">${pie}</div>`;
+  panel.querySelector("h3").textContent = titulo;
+  if(sub) panel.querySelector(".panel-sub").textContent = sub;
+  const cerrar = () => { velo.remove(); panel.remove(); removeEventListener("keydown", tecla, true); if(alCerrar) alCerrar(); };
+  // En captura y antes que preguntar(): con un cartel encima, Escape cierra el cartel y no el panel
+  function tecla(e){ if(e.key === "Escape" && !document.querySelector(".dlg-fondo")) cerrar(); }
+  velo.onclick = cerrar;
+  panel.querySelector(".cerrar").onclick = cerrar;
+  addEventListener("keydown", tecla, true);
+  document.body.append(velo, panel);
+  return { panel, $: s => panel.querySelector(s), cerrar };
+}
+
+// Botones con los valores de siempre y un casillero para el que no está
+function elegirRapido(caja, { opciones, actual, texto = v => v, otro = "otro", tope = Infinity, alCambiar }){
+  caja.innerHTML = opciones.map(v => `<button type="button" data-v="${v}">${texto(v)}</button>`).join("")
+    + `<input inputmode="numeric" placeholder="${otro}" aria-label="${otro}">`;
+  const inp = caja.querySelector("input");
+  const marcar = v => caja.querySelectorAll("button").forEach(b => b.classList.toggle("on", Number(b.dataset.v) === v));
+  if(actual && !opciones.includes(actual)) inp.value = actual;
+  marcar(actual);
+  caja.querySelectorAll("button").forEach(b => b.onclick = () => {
+    inp.value = ""; marcar(Number(b.dataset.v)); alCambiar(Number(b.dataset.v));
+  });
+  inp.oninput = () => {
+    const v = Math.min(aPesos(inp.value), tope);
+    inp.value = v || "";
+    marcar(null); alCambiar(v);
+  };
 }
 
 function sinAcentos(t){

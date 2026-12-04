@@ -344,53 +344,9 @@
                       font-size:var(--fs-md); font-family:var(--font-texto); font-weight:var(--fw-bold); }
   .teclado .ico{ width:24px; height:24px; }
 
-  /* Valores y comisiones: tablas con su título por columna */
-  .tabla-v{ width:100%; border-collapse:collapse; font-size:var(--fs-md); }
-  .tabla-v th{ text-align:left; padding:8px 6px; font-size:var(--fs-xs); font-weight:var(--fw-bold);
-               text-transform:uppercase; letter-spacing:.05em; color:var(--text-tenue);
-               border-bottom:1px solid var(--border-sutil); white-space:nowrap; }
-  .tabla-v th.c{ white-space:normal; line-height:1.2; }
-  .tabla-v td{ padding:9px 6px; border-bottom:1px solid var(--border-sutil); vertical-align:middle; }
-  .tabla-v .n{ text-align:right; font-variant-numeric:tabular-nums; }
-  .tabla-v .c{ text-align:center; width:48px; }
-  .tabla-v b{ color:var(--text-titulo); font-weight:var(--fw-bold); display:block; }
-  .tabla-v .det{ font-size:var(--fs-sm); color:var(--text-tenue); }
-  .tabla-v .codigo{ font-variant-numeric:tabular-nums; letter-spacing:.15em; font-weight:var(--fw-bold); color:var(--text-titulo); }
-  .tabla-v input[type=checkbox]{ width:20px; height:20px; accent-color:var(--bronce-500); }
-  .tabla-v tr.elegido td{ background:var(--bg-elegido); }
-  .valor-ed{ display:inline-flex; align-items:center; justify-content:flex-end; gap:4px; }
-  .valor-ed .v{ display:inline; }
-  .valor-ed .falta{ color:var(--danger); font-weight:var(--fw-bold); font-size:var(--fs-sm); }
-  .valor-ed input{ width:110px; text-align:right; padding:6px 10px; }
-  .lapiz{ background:transparent; color:var(--text-tenue); padding:6px; }
-  .lapiz:hover{ background:var(--bg-sutil); color:var(--text-titulo); }
-  .lapiz .ico{ width:16px; height:16px; }
-  .filtros-c{ display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:var(--sp-2) 0 var(--sp-3); }
-  .filtros-c .sep{ width:1px; height:22px; background:var(--border-sutil); margin:0 6px; }
-  .filtros-c .chip{ padding:6px 12px; border-radius:999px; background:var(--bg-tile); color:var(--text);
-                    font-size:var(--fs-sm); font-weight:var(--fw-bold); }
-  .filtros-c .chip:hover{ background:var(--bg-tile-hover); color:var(--text-titulo); }
-  .filtros-c .chip.on{ background:var(--bg-elegido); color:var(--text-marca); box-shadow:inset 0 0 0 1.5px var(--border-marca); }
-  .com-cab{ display:flex; gap:var(--sp-2); align-items:center; }
-  .com-cab #buscaServ{ flex:1; min-width:0; }
-  .com-cab #agregarCom{ white-space:nowrap; }
-  .marca-prod{ display:flex; align-items:center; gap:8px; margin:var(--sp-3) 0 0; font-size:var(--fs-base);
-               font-weight:var(--fw-normal); text-transform:none; letter-spacing:normal; color:var(--text-suave); }
-  .dlg .marca-prod input{ width:20px; height:20px; margin:0; flex:none; accent-color:var(--bronce-500); }
-  .prod.crear{ border-bottom:0; }
-  .prod.crear b{ color:var(--text-marca); }
-  .barra-c{ display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:10px 12px; margin-bottom:10px;
-            border-radius:12px; background:var(--bg-elevado); box-shadow:var(--sombra-elevada);
-            position:sticky; top:calc(var(--alto-header, 0px) + 8px); z-index:5; }
-  .barra-c b{ color:var(--text-titulo); margin-right:6px; }
-  .barra-c .det{ font-weight:var(--fw-normal); color:var(--text-tenue); font-size:var(--fs-sm); }
-  .barra-c input{ width:70px; text-align:right; padding:6px 8px; }
-  .barra-c .lapiz{ margin-left:auto; }
-
-  @media (max-width:520px){
-    .valor-ed input{ width:90px; }
-    .tabla-v th, .tabla-v td{ padding-left:4px; padding-right:4px; }
-  }
+  /* Valores y comisiones: lo que no trae el renglón compartido */
+  #tablaEmpleadas .codigo{ font-variant-numeric:tabular-nums; letter-spacing:.15em; font-weight:var(--fw-bold); color:var(--text-titulo); }
+  #tablaEmpleadas .falta{ color:var(--danger); font-weight:var(--fw-bold); font-size:var(--fs-sm); }
 
 </style>
 </head><body>
@@ -435,11 +391,18 @@
   <div class="hoja" id="hojaValores" data-dueno hidden>
     <div class="card">
       <div class="card-head"><h2>Empleadas</h2></div>
-      <div id="tablaEmpleadas"></div>
+      <div id="tablaEmpleadas" class="renglones"></div>
     </div>
     <div class="card">
       <div class="card-head"><h2>Comisiones</h2></div>
-      <div id="tablaComisiones"></div>
+      <div class="lista-acc">
+        <label class="buscar-ico"><input id="buscaServ" placeholder="Buscar servicio" aria-label="Buscar servicio" autocomplete="off"></label>
+        <div class="acc"><button type="button" class="b-out" id="variosCom">Elegir varios</button><button type="button" class="b-ok" id="agregarCom">+ Agregar</button></div>
+      </div>
+      <div class="catalogo-cuerpo">
+        <nav id="railCom" class="cat-rail" aria-label="Categorías"></nav>
+        <div class="catalogo-items" id="tablaComisiones"></div>
+      </div>
     </div>
   </div>
 </div>

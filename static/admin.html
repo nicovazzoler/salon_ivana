@@ -46,37 +46,15 @@
        es donde uno se da cuenta de que falta una: tener el mismo editor en dos
        pantallas obligaba a irse de un cobro a medio hacer para venir hasta acá. -->
   <div class="card" id="catalogo">
-    <div class="card-head">
-      <h2>Servicios y productos</h2>
+    <div class="card-head"><h2>Servicios y productos</h2></div>
+    <div class="lista-acc">
+      <label class="buscar-ico"><input id="buscarItem" placeholder="Buscar en todo el catálogo" aria-label="Buscar en el catálogo" autocomplete="off"></label>
+      <div class="acc"><button class="b-out" id="btnVarios">Elegir varios</button><button class="b-ok" id="btnNuevoItem">+ Nuevo</button></div>
     </div>
-    <div style="margin-bottom:12px;">
-      <input id="buscarItem" class="buscador" placeholder="Buscar por nombre (en todas las categorías)…" style="width:100%;">
-    </div>
-    <div class="fila">
-      <button class="b-out" id="btnRenombrar">Renombrar categoría</button>
-      <!-- Modo edición. Se mira de a un ítem casi siempre, pero cuando hay que
-           actualizar precios son veinte de una sentada: ahí se prende esto y la
-           grilla se convierte en una lista con todos los casilleros abiertos. -->
-      <button class="b-out" id="btnEditarTodos">Editar todos</button>
-      <button class="b-ok" id="btnNuevoItem">+ Ítem nuevo</button>
-      <!-- El select sigue existiendo escondido: es de donde el resto de la
-           pantalla lee qué categoría se está mirando, y el rail lo mueve. -->
-      <select id="selCat" hidden></select>
-    </div>
-    <!-- El formulario de alta aparece cuando se lo pide. Estaba siempre abierto,
-         arriba de la lista, y con cinco campos vacíos que casi nunca se usan:
-         para mirar un precio había que pasarlos por arriba todas las veces. -->
-    <div id="panelNuevoItem"></div>
-    <!-- El mismo mueble que el catálogo de facturar: el rail de categorías al
-         costado y los ítems en tarjetas. Es la misma lista y se busca igual, así
-         que se ve igual; lo que cambia es qué pasa al tocar uno. -->
     <div class="catalogo-cuerpo">
-      <div id="catRail" class="cat-rail"></div>
-      <div class="catalogo-items">
-        <div id="listaItems"></div>
-      </div>
+      <nav id="catRail" class="cat-rail" aria-label="Categorías"></nav>
+      <div class="catalogo-items" id="listaItems"></div>
     </div>
-    <datalist id="cats"></datalist>
   </div>
 
 

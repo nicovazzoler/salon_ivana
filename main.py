@@ -394,6 +394,10 @@ class ItemEdit(BaseModel):
     es_depilacion: bool | None = None
     comision_pct: int | None = None
     duracion_min: int | None = None       # 0 la saca
+class ItemLote(BaseModel):
+    id: int; precio: int | None = None; categoria: str | None = None
+class ItemsLoteIn(BaseModel):
+    items: list[ItemLote]
 class ComisionesIn(BaseModel):
     ids: list[int]
     pct: int | None = None                # None o 0 = ese servicio no paga comisión
@@ -3653,6 +3657,33 @@ def crear_item(item: ItemIn, user = Depends(usuario_actual), db: Session = Depen
                         comision_pct=validar_pct(item.comision_pct) if con_comision else None)
     db.add(nuevo); db.commit(); db.refresh(nuevo); return {"id": nuevo.id}
 
+# Antes que /api/items/{item_id}: si no, "lote" se lee como un id y rebota con 422.
+@app.put("/api/items/lote")
+def editar_items_lote(datos: ItemsLoteIn, _ = Depends(usuario_actual), db: Session = Depends(get_db)):
+    """Subir precios o mover de categoría a varios: se guardan todos o ninguno."""
+    if not datos.items: raise HTTPException(400, "No hay nada para guardar")
+    if len(datos.items) > 500: raise HTTPException(400, "Son demasiados de una vez")
+    if len({x.id for x in datos.items}) != len(datos.items): raise HTTPException(400, "Hay un ítem repetido")
+    # Primero se revisan todos y después se toca: un error a la mitad no deja nada escrito.
+    items = []
+    for x in datos.items:
+        item = db.get(models.Item, x.id)
+        if not item: raise HTTPException(404, "Uno de los ítems ya no existe")
+        if x.precio is not None:
+            if x.precio <= 0: raise HTTPException(400, f"El precio de {item.nombre} tiene que ser mayor a 0")
+            exigir_precio_real(x.precio, item.nombre)
+        if x.categoria is not None:
+            exigir_largo(x.categoria, LARGO_NOMBRE, "La categoría")
+            if not x.categoria.strip(): raise HTTPException(400, "Falta la categoría")
+        items.append((item, x))
+    for item, x in items:
+        if x.precio is not None:
+            item.precio = x.precio
+            item.precio_transfer = calcular_transfer(x.precio)
+        if x.categoria is not None: item.categoria = x.categoria.strip()
+    db.commit()
+    return {"ok": True, "cambiados": len(datos.items)}
+
 @app.put("/api/items/{item_id}")
 def editar_item(item_id: int, cambios: ItemEdit, user = Depends(usuario_actual), db: Session = Depends(get_db)):
     item = db.get(models.Item, item_id)
@@ -3732,6 +3763,8 @@ def borrar_item(item_id: int, _ = Depends(usuario_actual), db: Session = Depends
 
 @app.put("/api/categorias")
 def renombrar_categoria(datos: RenombrarCat, _ = Depends(usuario_actual), db: Session = Depends(get_db)):
+    exigir_largo(datos.nuevo, LARGO_NOMBRE, "La categoría")
+    if not datos.nuevo.strip(): raise HTTPException(400, "Falta el nombre de la categoría")
     n = db.query(models.Item).filter(models.Item.categoria == datos.viejo).update(
         {models.Item.categoria: datos.nuevo.strip()})
     db.commit(); return {"actualizados": n}

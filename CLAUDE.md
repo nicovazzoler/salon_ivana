@@ -702,6 +702,13 @@ para todo lo demás. Las reglas que la mantienen así:
   y con sus colores. "Anular" y la cruz van en tinta tenue y se ponen rojos al
   tocarlos; en rojo fijo, en cada fila, eran lo que más se veía.
 - Nada de letra más chica que 12px (`--fs-xs`): la tablet se mira a un brazo.
+- **Una lista larga se lee en renglones y se cambia en un panel aparte**
+  (`abrirPanel()` y `elegirRapido()` en `auth.js`, el CSS en components.css):
+  el catálogo de Admin y Valores y comisiones de Sueldos. Nada de casilleros
+  abiertos en la lista ni de un "Editar todos": con la tabla entera editable, un
+  toque sin querer cambiaba un precio. Lo de a muchos es "Elegir varios" —subir
+  precios, mover de categoría, poner un %— y siempre con la previa antes. Subir
+  precios va en UN pedido (`PUT /api/items/lote`): se guardan todos o ninguno.
 
 ## El papel impreso
 

@@ -472,3 +472,30 @@ def test_un_nombre_larguisimo_se_rebota(db, api):
     assert api.post("/api/clientes", json={"nombre": "Ana " * 30}).status_code == 400
     a_mano["lineas"][0]["nombre"] = "Protector térmico"
     assert api.post("/api/comprobantes", json=a_mano).status_code == 200
+
+
+def test_subir_precios_de_varios_va_todo_junto(db, api):
+    a, b = un_item(db, precio=18000), un_item(db, precio=45000)
+    r = api.put("/api/items/lote", json={"items": [{"id": a.id, "precio": 19800}, {"id": b.id, "precio": 49500}]})
+    assert r.status_code == 200
+    db.expire_all()
+    assert (a.precio, a.precio_transfer) == (19800, 22000)
+    assert (b.precio, b.precio_transfer) == (49500, 55000)
+
+
+def test_un_precio_malo_en_el_lote_no_guarda_ninguno(db, api):
+    a, b = un_item(db, precio=18000), un_item(db, precio=45000)
+    for malo in (0, 800_000_000):
+        r = api.put("/api/items/lote", json={"items": [{"id": a.id, "precio": 19800}, {"id": b.id, "precio": malo}]})
+        assert r.status_code == 400
+    db.expire_all()
+    assert (a.precio, b.precio) == (18000, 45000)
+
+
+def test_mover_varios_de_categoria(db, api):
+    a, b = un_item(db), un_item(db)
+    assert api.put("/api/items/lote", json={"items": [{"id": a.id, "categoria": " Color "},
+                                                      {"id": b.id, "categoria": "Color"}]}).status_code == 200
+    db.expire_all()
+    assert a.categoria == b.categoria == "Color"
+    assert api.put("/api/items/lote", json={"items": [{"id": a.id, "categoria": "  "}]}).status_code == 400
