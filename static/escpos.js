@@ -370,6 +370,10 @@ function deSena(s, negocio){
   h.negrita(true); h.grande(true);
   h.lin(fila2("RECIBIMOS", fmtP(s.monto), 24));
   h.grande(false); h.negrita(false);
+  // La de peluquería en efectivo entra con el 10% menos y en el ticket vale la lista
+  if(s.valor_total && s.valor_total !== s.monto){
+    h.negrita(true); h.lin(fila2("Vale en el ticket", fmtP(s.valor_total))); h.negrita(false);
+  }
   h.sep();
   envolver("Se descuenta del total cuando se cobre el servicio.").forEach(l => h.lin(l));
 

@@ -26,6 +26,10 @@ const CASOS = [
   { fixture: "sena-tapa-los-extras.json", golden: "sena-tapa-los-extras.bin", fn: "deComprobante" },
   { fixture: "sena-efectivo-cuenta-efectivo.json", golden: "sena-efectivo-cuenta-efectivo.bin", fn: "deComprobante" },
   { fixture: "cuenta-tres-comprobantes.json", golden: "cuenta-tres-comprobantes.bin", fn: "deCuenta" },
+  /* El recibo de una seña sin descuento, y el de una de peluquería en efectivo:
+     entró el 10% menos y en el ticket vale la lista de transferencia. */
+  { fixture: "recibo-sena.json", golden: "recibo-sena.bin", fn: "deSena" },
+  { fixture: "recibo-sena-pelu-efectivo.json", golden: "recibo-sena-pelu-efectivo.bin", fn: "deSena" },
 ];
 
 module.exports = { FECHA_CONGELADA, CASOS };

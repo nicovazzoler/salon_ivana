@@ -183,6 +183,8 @@ function renderSena(){
   partes.push(`<div class="fila"><span>Forma de pago</span><span class="der">${esc(s.forma_pago||"—")}</span></div>`);
   partes.push(`<div class="sep"></div>`);
   partes.push(`<div class="fila total"><span>RECIBIMOS</span><span class="der">${fmt(s.monto)}</span></div>`);
+  if(s.valor_total && s.valor_total !== s.monto)
+    partes.push(`<div class="fila"><b>Vale en el ticket</b><b class="der">${fmt(s.valor_total)}</b></div>`);
   partes.push(`<div class="sep"></div>`);
   partes.push(`<div class="chico">Se descuenta del total cuando se cobre el servicio.</div>`);
   $("#papel").innerHTML=partes.join("");
