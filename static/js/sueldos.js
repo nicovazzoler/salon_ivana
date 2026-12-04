@@ -59,7 +59,7 @@ function diaDe(iso){
 const dm = iso => { const [, m, d] = iso.split("-").map(Number); return `${d}/${m}`; };
 const diaCorto = iso => `${diaDe(iso).slice(0, 3)} ${dm(iso)}`;
 const diaLargo = iso => `${diaDe(iso).toLowerCase()} ${dm(iso)}`;
-const pesos = v => parseInt(String(v).replace(/\D/g, ""), 10) || 0;
+const pesos = v => aPesos(v);
 const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
 
 async function arranque(){

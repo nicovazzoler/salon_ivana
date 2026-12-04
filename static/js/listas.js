@@ -153,7 +153,7 @@ function dibujar(cont, nombreLista, alCambiar){
       const el = fila.querySelector(`[data-k="${c.k}"]`);
       if(!el) return;
       vals[c.k] = c.tipo === "check" ? el.checked
-                : c.tipo === "numero" ? (el.value === "" ? null : parseInt(el.value))
+                : c.tipo === "numero" ? (el.value === "" ? null : aPesos(el.value, true))
                 : el.value.trim();
     });
     return vals;

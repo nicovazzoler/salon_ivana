@@ -337,7 +337,7 @@ if(!HOY_SOLO) $("#fecha").onchange=cargarDia;
 
 $("#btnFondo").onclick=async()=>{
   await authFetch("/api/config/fondo-caja",{method:"PUT",headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({valor:parseInt($("#fondo").value)||0, fecha:fechaElegida()})});
+    body:JSON.stringify({valor:aPesos($("#fondo").value), fecha:fechaElegida()})});
   toast("Fondo guardado para "+fechaElegida()); cargarDia();
 };
 
@@ -361,7 +361,7 @@ async function guardarEgresoCaja(id){
   const r = await authFetch("/api/egresos/"+id,{method:"PUT",headers:{"Content-Type":"application/json"},
     body:JSON.stringify({tipo:document.getElementById("ec_tipo_"+id).value,
                          concepto:document.getElementById("ec_conc_"+id).value,
-                         monto:parseInt(document.getElementById("ec_monto_"+id).value)||0})});
+                         monto:aPesos(document.getElementById("ec_monto_"+id).value)})});
   const d = await r.json().catch(()=>({}));
   if(!r.ok){ toast(d.detail || "No se pudo guardar"); return; }
   // Guardar no cambia si un egreso es privado: eso quedó decidido cuando se

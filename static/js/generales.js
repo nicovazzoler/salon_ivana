@@ -60,7 +60,7 @@ function panelNumerosDepi(cont){
   }
 
   async function guardarDepi(){
-    const a = Math.max(0, parseInt(caja.querySelector(".gAyu").value, 10) || 0);
+    const a = aPesos(caja.querySelector(".gAyu").value);
     const d = caja.querySelector(".gDepi").value;
     const cambios = [];
     if(a !== (cfg.pago_ayudante ?? 0)) cambios.push(`El pago a la ayudante pasa a ${_pesos(a)}, `

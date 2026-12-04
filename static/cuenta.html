@@ -380,7 +380,7 @@ function renderComprobantes(){
       inp.insertAdjacentElement("afterend", avisoVivo);   
 
       function calcularAviso(){
-        const efectivo = parseInt(inp.value) || 0;
+        const efectivo = aPesos(inp.value);
         if(forma.value==="" || efectivo<=0){ avisoVivo.textContent=""; return; }
 
         const aplicaDesc = forma.value==="Efectivo" && comp.desc_efectivo===0;
@@ -401,7 +401,7 @@ function renderComprobantes(){
       // Una por formulario: el reintento de un abono que llegó no lo anota dos veces.
       let clave = null;
       div.querySelector(".aOk").onclick=async()=>{
-        const efectivo=parseInt(div.querySelector(".aMonto").value)||0;
+        const efectivo=aPesos(div.querySelector(".aMonto").value);
         if(efectivo<=0){ toast("Monto inválido"); return; }
         const aplicaDesc = forma.value==="Efectivo" && comp.desc_efectivo===0;
         const monto = efectivo;
