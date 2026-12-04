@@ -7,560 +7,278 @@ const DUENO = esDueno();
 const $=s=>document.querySelector(s);
 const fmt=n=>"$"+(n||0).toLocaleString("es-AR");
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-/* La categoría que se está mirando, con tres estados y no dos:
-   - un nombre  → esa categoría, que es lo que se le pide al servidor;
-   - null       → "Todas", que es una VISTA y no una categoría;
-   - undefined  → todavía no se eligió nada (la primera carga elige la primera). */
-let catActual;
-/* La categoría elegida MIENTRAS hay un filtro puesto, que no es `catActual`:
-   sin filtro la categoría ES la vista, y con el filtro de comisión prendido pasa
-   a ser un recorte de arriba de él. En la misma variable, la pantalla muestra
-   una y el rail marca la otra. null = todas. */
-let catFiltro=null;
-let ITEMS_ALL=[];
 /* El mismo mínimo que pide el servidor. Se chequea acá para avisar antes de
    mandar, no en lugar de allá: el que frena de verdad es el backend. */
 const LARGO_MINIMO_PASS = 8;
-/* Dos modos para la misma lista. Leyendo, que es como se entra casi siempre, la
-   fila no tiene ni un casillero abierto: un campo abierto invita a escribir y un
-   precio cambiado sin querer se cobra. Editando se abren todos juntos, que ahí
-   son veinte de una sentada. */
-let modoEdicion=false;
 
 function toast(m){const t=$("#toast");t.textContent=m;t.classList.add("show");setTimeout(()=>t.classList.remove("show"),2200);}
 
 
-async function cargarCats(){
-  const cats=await (await authFetch("/api/categorias")).json();
-  $("#selCat").innerHTML=cats.map(c=>`<option>${c}</option>`).join("");
-  $("#cats").innerHTML=cats.map(c=>`<option value="${c}">`).join("");
-  // Se respeta la categoría que se estaba mirando. Sin esto, guardar un precio
-  // devolvía la lista a la primera categoría del abecedario y había que volver a
-  // buscar dónde estabas para tocar el ítem de al lado.
-  if(catActual && cats.includes(catActual)) $("#selCat").value=catActual;
-  // Solo en la primera carga se adopta la primera del abecedario. Después manda
-  // lo que eligió el usuario, "Todas" incluido, que es null y no hay que pisar.
-  if(catActual === undefined) catActual=$("#selCat").value;
-  ITEMS_ALL=await (await authFetch("/api/items/all")).json();
-  filtrarItems();
+/* ---------- Catálogo ----------
+   Se lee en renglones y se edita en un panel aparte: en la lista no hay ningún
+   casillero abierto donde cambiar un precio sin querer. */
+let CAT;                       // la categoría que se mira; null es "Todas", undefined todavía no se eligió
+let ITEMS_ALL = [];
+let ELIGIENDO = false;
+const ELEGIDOS = new Set();    // por id: sobrevive a cambiar de categoría
+const TIPOS = [["serv", "Servicio"], ["prod", "Producto"], ["depi", "Depilación"]];
+const AYUDA_TIPO = {prod: "Descuenta stock cada vez que se vende.",
+                    depi: "Se cobra en Depilación y entra en el reparto de la sesión, sin comisión."};
+const tipoDe = it => it.es_depilacion ? "depi" : it.es_producto ? "prod" : "serv";
+const categorias = () => [...new Set(ITEMS_ALL.map(i => i.categoria))].sort((a, b) => a.localeCompare(b, "es"));
+const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
+
+async function cargarCatalogo(){
+  try{ ITEMS_ALL = await (await authFetch("/api/items/all")).json(); }
+  catch(e){ toast("No se pudo cargar el catálogo"); return; }
+  const cats = categorias();
+  if(CAT === undefined || (CAT !== null && !cats.includes(CAT))) CAT = cats[0] ?? null;
+  const hay = new Set(ITEMS_ALL.map(i => i.id));
+  [...ELEGIDOS].forEach(id => { if(!hay.has(id)) ELEGIDOS.delete(id); });
+  pintarCatalogo();
 }
 
-$("#selCat").onchange=()=>{catActual=$("#selCat").value;$("#buscarItem").value="";filtrarItems();};
-// Escribir en el buscador sale del recorte por categoría: buscar dentro de una
-// sola es justo lo que no sirve cuando no te acordás en cuál lo pusiste.
-$("#buscarItem").oninput=()=>{ catFiltro=null; filtrarItems(); };
-
-/* El filtro de comisión y el buscador son lo mismo: los dos dejan de mirar una
-   categoría y pasan a mirar el catálogo entero. Por eso están en la misma
-   función y se pueden usar juntos ("de los que van a comisión, los que dicen
-   color"). */
-$("#soloComision").onclick=()=>{
-  $("#soloComision").classList.toggle("on");
-  if(!$("#soloComision").classList.contains("on")){
-    /* Apagar el filtro no tiene por qué mudarte de categoría: si venías mirando
-       los de comisión de CORTES, la vista normal se queda en CORTES. Sin esto
-       volvía a la última categoría que se había pedido al servidor, que podía
-       ser cualquiera de hace diez clicks. */
-    if(catFiltro){ catActual = catFiltro; $("#selCat").value = catFiltro; }
-    catFiltro=null;
-  }
-  filtrarItems();
-};
-
-function filtrarItems(){
-  const q=sinAcentos($("#buscarItem").value.trim());
-  const soloCom=$("#soloComision").classList.contains("on");
-  const cuenta=$("#cuentaComision");
-  if(!q && !soloCom){ cuenta.textContent=""; catFiltro=null; cargarItems(); return; }
-  // Con el buscador o el filtro prendidos se sale de la categoría y se mira el
-  // catálogo entero: buscar dentro de una sola es justo lo que no sirve cuando
-  // no te acordás en cuál lo pusiste.
-  let f=ITEMS_ALL;
-  if(soloCom) f=f.filter(i=>i.es_comision);
-  /* Si a la categoría recortada se le sacó la comisión al último ítem, el rail
-     ya no la muestra: sin esto quedaba recortando por una categoría que no está
-     en ninguna parte y la lista aparecía vacía sin decir por qué. */
-  if(catFiltro && !f.some(i=>i.categoria===catFiltro)) catFiltro=null;
-  if(soloCom && catFiltro) f=f.filter(i=>i.categoria===catFiltro);
-  if(q) f=f.filter(i=>sinAcentos(i.nombre).includes(q));
-  cuenta.textContent = soloCom
-    ? `${f.length} ${f.length===1?"ítem":"ítems"} en ${new Set(f.map(i=>i.categoria)).size} ${new Set(f.map(i=>i.categoria)).size===1?"categoría":"categorías"}`
-    : "";
-  renderItems(f, true);
+// Con el buscador se mira el catálogo entero: no te acordás en qué categoría lo pusiste.
+function itemsVistos(){
+  const q = sinAcentos($("#buscarItem").value.trim());
+  if(q) return ITEMS_ALL.filter(i => sinAcentos(i.nombre).includes(q));
+  return CAT === null ? ITEMS_ALL : ITEMS_ALL.filter(i => i.categoria === CAT);
 }
 
-async function cargarItems(){
-  /* "Todas" no se le pide al servidor: ya está todo en ITEMS_ALL, que se trae
-     entero al cargar la pantalla. Pedirlo sería un viaje al pedo, y además no
-     hay nada que pedir —no existe la categoría "todas"—. */
-  if(catActual == null){ renderItems(ITEMS_ALL, true); return; }
-  const items=await (await authFetch("/api/items?categoria="+encodeURIComponent(catActual))).json();
-  renderItems(items, false);
-}
-
-/* El catálogo se dibuja igual que en facturar —el rail al costado y los ítems en
-   tarjetas— porque es la misma lista y se busca igual; lo único que cambia es
-   qué pasa al tocar uno. Para LEER: la tarjeta no tiene ni un casillero
-   abierto. */
-const duracionTexto = m => m < 60 ? `${m} min` : `${Math.floor(m/60)} h${m % 60 ? " " + String(m % 60).padStart(2, "0") : ""}`;
-
-function renderItems(items, mostrarCat){
-  const cont=$("#listaItems");
-  cerrarPaneles();
-  pintarRail();
-  if(modoEdicion){ cont.className=""; cont.innerHTML=""; renderItemsEditables(items, mostrarCat); return; }
-  cont.className="grid-items";
-  if(items.length===0){ cont.className=""; cont.innerHTML='<p class="muted">Sin ítems para mostrar.</p>'; return; }
-  cont.innerHTML="";
-  items.forEach(it=>{
-    const b=document.createElement("button");
-    b.type="button"; b.className="btn-item";
-    const marcas=[];
-    if(mostrarCat) marcas.push(`<span class="cat-mini">${esc(it.categoria)}</span>`);
-    if(it.es_producto) marcas.push(`<span class="tag">prod</span>`);
-    if(it.es_comision) marcas.push(`<span class="tag">comisión ${it.comision_pct ?? 0}%</span>`,
-      it.duracion_min ? `<span class="tag">${duracionTexto(it.duracion_min)}</span>`
-                      : `<span class="tag falta">sin duración</span>`);
-    if(it.es_depilacion) marcas.push(`<span class="tag">depilación</span>`);
-    b.innerHTML = `<span class="n">${esc(it.nombre)}</span>
-      <span class="precios">
-        <span class="p-tr">${fmt(it.precio)}</span>
-        <span class="p-ef">transf ${fmt(it.precio_transfer||0)}</span>
-      </span>
-      ${marcas.length ? `<span class="marcas-item">${marcas.join("")}</span>` : ""}`;
-    cont.appendChild(b);
-
-    // Un solo panel abierto por vez, y debajo de la grilla entera: metido
-    // adentro de una tarjeta rompería la grilla, y al lado dejaría la mitad de
-    // los campos fuera de la pantalla en la tablet.
-    b.onclick=()=>{
-      const abierto = $("#catalogo .panel-edicion");
-      const mismo = abierto && abierto.dataset.item === String(it.id);
-      cerrarPaneles();
-      if(mismo) return;                        // el mismo ítem cierra lo que abrió
-      const pan = fichaItem(it);
-      pan.dataset.item = it.id;
-      cont.after(pan);
-      b.classList.add("abierto");
-    };
-  });
-}
-
-/* El rail de categorías. "Todas" primero, y cada una con cuántos ítems tiene:
-   sirve para encontrar la que quedó con dos y darse cuenta de que sobra. */
-function pintarRail(){
-  const rail=$("#catRail");
-  if(!rail) return;
-  const soloCom = $("#soloComision").classList.contains("on");
-  /* Con el filtro de comisión prendido el rail cuenta SOLO los que van a
-     comisión y esconde las categorías que no tienen ninguno: "CORTES 24" y que
-     al tocarla no aparezca nada se lee como que la pantalla se rompió. */
-  const base = soloCom ? ITEMS_ALL.filter(i=>i.es_comision) : ITEMS_ALL;
-  const cuentas=new Map();
-  base.forEach(i=>cuentas.set(i.categoria,(cuentas.get(i.categoria)||0)+1));
-  const buscando = $("#buscarItem").value.trim() || soloCom;
-  rail.innerHTML="";
-  const agregar=(nombre, etiqueta, cuenta, activa)=>{
-    const b=document.createElement("button");
-    b.type="button"; b.className="cat-pill" + (activa ? " on" : "");
-    b.innerHTML=`<span class="nom">${esc(etiqueta)}</span><span class="cuenta">${cuenta}</span>`;
-    b.onclick=()=>{
-      $("#buscarItem").value="";
-      /* Tocar una categoría con el filtro de comisión prendido NO lo apaga: es
-         justo la combinación que hace falta para revisar los porcentajes de una
-         categoría entera. Apagándolo, el que venía a eso perdía el filtro y no
-         entendía por qué le aparecieron de golpe los otros veinte ítems. */
-      if(soloCom){ catFiltro = nombre; }
-      else {
-        catFiltro = null;
-        catActual = nombre;                       // null = Todas, y es un estado
-        if(nombre) $("#selCat").value = nombre;
-      }
-      filtrarItems();
-    };
-    rail.appendChild(b);
-  };
-  agregar(null, "Todas", base.length, buscando ? !catFiltro : catActual == null);
-  [...cuentas.keys()].sort().forEach(c =>
-    agregar(c, c, cuentas.get(c), buscando ? c === catFiltro : c === catActual));
-}
-
-/* La lista entera abierta: nombre, precio y comisión de cada ítem, con UN botón
-   al final. Lo tocado queda marcado hasta que se guarda, porque mirando la lista
-   ya no se sabe qué está en la base. Eliminar y la categoría van en el panel de
-   Editar, de a uno: entre veinte casilleros se aprieta sin mirar. */
-function renderItemsEditables(items, mostrarCat){
-  const cont=$("#listaItems");
-  if(items.length===0){ cont.innerHTML='<p class="muted">Sin ítems para mostrar.</p>'; return; }
-  /* Elegir de a varios está en todo el modo edición: en tanda se ponen dos cosas
-     —el porcentaje y la categoría— y mover de categoría hace falta justamente
-     cuando estás mirando una sola y ves los tres que no van ahí. */
-  const eligiendo = items.length > 1;
-  if(eligiendo) cont.appendChild(barraSeleccion());
-  items.forEach(it=>{
-    const row=document.createElement("div");
-    row.className = "item-row" + (eligiendo ? " con-sel" : "");
-    // Si este ítem ya venía tocado desde otra categoría, se muestra como quedó y
-    // no como está en la base: el cambio sigue pendiente hasta que se guarde.
-    const pend = CAMBIOS.get(it.id);
-    const v = pend || {nombre:it.nombre, precio:it.precio, categoria:it.categoria,
-                       duracion:it.duracion_min || 0};
-    /* El chip de categoría aparece siempre que la fila esté MOVIDA, aunque se
-       esté mirando una sola categoría: sin eso, mover un ítem afuera lo dejaba
-       en la lista sin ninguna señal de que ya no pertenece ahí. */
-    const movida = (v.categoria || it.categoria) !== it.categoria;
-    const cat = (mostrarCat || movida)
-      ? `<span class="tag ${movida?"movido":"neutro"}">${movida?"→ ":""}${esc(v.categoria || it.categoria)}</span>`
-      : "";
-    row.innerHTML=`
-      ${eligiendo ? `<input type="checkbox" class="sel" data-id="${it.id}"${ELEGIDOS.has(it.id) ? " checked" : ""} aria-label="Elegir ${esc(it.nombre)}">` : ""}
-      <input class="n" value="${esc(v.nombre)}" aria-label="Nombre">
-      <input class="p" type="number" min="0" value="${v.precio}" aria-label="Precio efectivo">
-      <span class="meta">
-        <span class="transf" style="white-space:nowrap;">→ transf ${fmt(it.precio_transfer||0)}</span>
-        ${cat}${it.es_producto?'<span class="tag">prod</span>':''}
-        ${it.es_comision?`<span class="tag">comisión ${it.comision_pct ?? 0}%</span>
-          <span class="pct-fila"><input class="d" type="number" min="0" max="720" step="5" inputmode="numeric"
-            value="${v.duracion||""}" placeholder="—" aria-label="Duración en minutos" style="width:64px;"> min</span>`:''}
-      </span>
-      <span class="acc"></span>`;
-    // La categoría no tiene casillero en la fila: se cambia desde la barra de
-    // arriba, para varios de una. La fila la lleva puesta para saber si se movió.
-    let catFila = v.categoria || it.categoria;
-    const leer=()=>({nombre:row.querySelector(".n").value.trim(),
-                     precio:aPesos(row.querySelector(".p").value),
-                     categoria:catFila,
-                     duracion:parseInt(row.querySelector(".d")?.value,10) || 0});
-    const original=JSON.stringify({nombre:it.nombre, precio:it.precio,
-                                   categoria:it.categoria, duracion:it.duracion_min || 0});
-    const marcar=()=>{
-      const ahora=leer();
-      const sucia = JSON.stringify(ahora)!==original;
-      /* Lo tocado vive en CAMBIOS y no en la fila, que se destruye al cambiar de
-         categoría: así se recorren todas y se guarda una vez al final. */
-      /* `catOriginal` es de DÓNDE salió la fila, no a dónde va: sirve para contar
-         cuántas categorías se tocaron, y no puede llamarse `categoria` porque
-         le pisaría la de `ahora`, que es a dónde se la manda. */
-      if(sucia) CAMBIOS.set(it.id, {...ahora, catOriginal:it.categoria, nombreViejo:it.nombre});
-      else CAMBIOS.delete(it.id);
-      row.classList.toggle("sucia", sucia);
-      // El de transferencia lo calcula el servidor al guardar. Mientras el
-      // precio está tocado, el que se ve al lado es el viejo: mostrarlo pegado a
-      // un efectivo nuevo se lee como si fueran los dos de ahora. Y calcularlo
-      // acá sería tener la cuenta de la plata escrita en dos lugares.
-      row.querySelector(".transf").textContent = ahora.precio !== it.precio
-        ? "→ transf: se calcula al guardar"
-        : `→ transf ${fmt(it.precio_transfer||0)}`;
-      pintarBarra();
-    };
-    row.querySelectorAll("input:not(.sel)").forEach(el=>{
-      el.addEventListener("input", marcar); el.addEventListener("change", marcar);
-    });
-    // El de elegir no es un dato del ítem: no lo ensucia, solo refresca la barra.
-    if(eligiendo) row.querySelector(".sel").addEventListener("change", ev => {
-      ev.target.checked ? ELEGIDOS.add(it.id) : ELEGIDOS.delete(it.id);
-      pintarSeleccion();
-    });
-    // La barra mueve de categoría llamando acá: la fila sigue siendo la única que
-    // sabe leerse y marcarse, así no hay dos lugares que escriban en CAMBIOS.
-    row.mover = (destino) => {
-      catFila = destino;
-      row.querySelector(".meta .tag")?.remove();
-      const chip = document.createElement("span");
-      chip.className = "tag" + (destino !== it.categoria ? " movido" : " neutro");
-      chip.textContent = (destino !== it.categoria ? "→ " : "") + destino;
-      row.querySelector(".transf").after(chip);
-      marcar();
-    };
-    if(pend) row.classList.add("sucia");
-    cont.appendChild(row);
+function pintarCatalogo(){
+  const buscando = $("#buscarItem").value.trim();
+  const rail = $("#catRail");
+  const cuantos = c => ITEMS_ALL.filter(i => i.categoria === c).length;
+  rail.innerHTML = [[null, "Todas", ITEMS_ALL.length], ...categorias().map(c => [c, c, cuantos(c)])]
+    .map(([c, t, n]) => `<button type="button" class="cat-pill${!buscando && c === CAT ? " on" : ""}">
+      <span class="nom">${esc(t)}</span><span class="cuenta">${n}</span></button>`).join("");
+  const cats = [null, ...categorias()];
+  rail.querySelectorAll(".cat-pill").forEach((b, i) => b.onclick = () => {
+    CAT = cats[i]; $("#buscarItem").value = ""; pintarCatalogo();
   });
 
-  /* El botón se crea UNA vez y después solo se le cambia el texto: redibujando
-     la barra en cada tecla, al apretar Guardar el casillero pierde el foco y
-     dispara su `change`, el botón desaparece entre el mousedown y el mouseup y
-     el navegador no manda ningún click. */
-  const barra=document.createElement("div");
-  barra.className="barra-guardar";
-  const btn=Object.assign(document.createElement("button"),
-                          {className:"b-ok", type:"button", id:"btnGuardarTodos"});
-  const nota=Object.assign(document.createElement("span"), {className:"muted"});
-  btn.onclick=guardarTodos;
-  barra.append(btn, nota);
-  cont.appendChild(barra);
-  pintarBarra();
-  pintarSeleccion();
-}
+  const lista = itemsVistos();
+  const verCat = !!buscando || CAT === null;
+  const afuera = [...ELEGIDOS].filter(id => !lista.some(i => i.id === id)).length;
+  const todos = lista.length && lista.every(i => ELEGIDOS.has(i.id));
+  const cont = $("#listaItems");
+  cont.classList.toggle("eligiendo", ELIGIENDO);
+  cont.innerHTML = `<div class="lista-cab">
+      <h3>${buscando ? `Buscando "${esc(buscando)}"` : CAT === null ? "Todas" : `<span class="nom-cat">${esc(CAT)}</span>`}</h3>
+      <span class="cuenta">${plural(lista.length, "ítem", "ítems")}</span>
+      ${!buscando && CAT !== null ? `<button type="button" class="ren" id="btnRenombrar" title="Renombrar la categoría"
+          aria-label="Renombrar la categoría ${esc(CAT)}">${icono("lapiz")}</button>` : ""}
+      <span class="col">Efectivo</span></div>
+    ${lista.map(it => renglonItem(it, verCat)).join("") || `<div class="renglones-vacio">${buscando
+        ? `<b>No hay nada que se llame así</b>Probá con otra palabra, o agregalo con "+ Nuevo".`
+        : `<b>Todavía no hay ítems</b>Se agregan con "+ Nuevo".`}</div>`}
+    ${ELIGIENDO ? `<div class="barra-varios">
+      <span class="cuantos">${ELEGIDOS.size ? plural(ELEGIDOS.size, "elegido", "elegidos") : "Tildá los que quieras"}${
+        afuera ? ` <small>· ${afuera} ${afuera === 1 ? "en otra categoría" : "en otras categorías"}</small>` : ""}</span>
+      ${lista.length ? `<button type="button" class="todos" id="btnTodos">${todos ? "Soltar estos" : `Elegir los ${lista.length}`}</button>` : ""}
+      <button type="button" class="b-out" id="btnMover"${ELEGIDOS.size ? "" : " disabled"}>Mover a…</button>
+      <button type="button" class="b-tinta" id="btnSubir"${ELEGIDOS.size ? "" : " disabled"}>Subir precios</button></div>` : ""}`;
 
-/* Mover varios de categoría de una. No guarda: queda como cambio pendiente y de
-   ahí sigue el camino de siempre, así se ve qué va a pasar antes de que pase. */
-function barraSeleccion(){
-  const barra=document.createElement("div");
-  barra.className="barra-sel";
-  barra.innerHTML=`
-    <span class="cuantos">Ninguno elegido</span>
-    <button type="button" class="b-out todos">Elegir todos</button>
-    <button type="button" class="b-out ninguno" disabled>Ninguno</button>
-    <span class="separa"></span>
-    <label class="rot">Mover a</label>
-    <input class="cat-todos" list="cats" placeholder="categoría" aria-label="Categoría destino">
-    <button type="button" class="b-tinta mover" disabled>Mover</button>`;
-
-  const filas = () => [...$("#listaItems").querySelectorAll(".item-row")];
-  barra.querySelector(".todos").onclick = () => {
-    filas().forEach(r => { const c = r.querySelector(".sel"); c.checked = true; ELEGIDOS.add(Number(c.dataset.id)); });
-    pintarSeleccion();
-  };
-  barra.querySelector(".ninguno").onclick = () => {
-    ELEGIDOS.clear();
-    filas().forEach(r => { r.querySelector(".sel").checked = false; });
-    pintarSeleccion();
-  };
-
-  /* Con el chip diciendo a dónde van: mover veinte sin mirarlos antes se
-     arregla de a uno. */
-  barra.querySelector(".mover").onclick = () => {
-    const destino = barra.querySelector(".cat-todos").value.trim();
-    if(!destino){ toast("Escribí o elegí la categoría destino"); barra.querySelector(".cat-todos").focus(); return; }
-    // Los de otras categorías no tienen fila dibujada: se mueven en CAMBIOS.
-    const enPantalla = new Map(filas().map(r => [Number(r.querySelector(".sel").dataset.id), r]));
-    ELEGIDOS.forEach(id => enPantalla.has(id) ? enPantalla.get(id).mover(destino) : moverSinFila(id, destino));
-    pintarBarra();
-    toast(`${ELEGIDOS.size} ${ELEGIDOS.size===1?"ítem":"ítems"} a "${destino}" · falta guardar`);
-  };
-  barra.querySelector(".cat-todos").addEventListener("keydown", e=>{
-    if(e.key === "Enter") barra.querySelector(".mover").click();
+  cont.querySelectorAll(".renglon").forEach(r => r.onclick = () => {
+    const id = Number(r.dataset.id);
+    if(!ELIGIENDO){ panelItem(ITEMS_ALL.find(i => i.id === id)); return; }
+    ELEGIDOS.has(id) ? ELEGIDOS.delete(id) : ELEGIDOS.add(id);
+    pintarCatalogo();
   });
-  return barra;
+  if($("#btnRenombrar")) $("#btnRenombrar").onclick = renombrarCategoria;
+  if($("#btnTodos")) $("#btnTodos").onclick = () => {
+    lista.forEach(i => todos ? ELEGIDOS.delete(i.id) : ELEGIDOS.add(i.id)); pintarCatalogo();
+  };
+  if($("#btnMover")) $("#btnMover").onclick = panelMover;
+  if($("#btnSubir")) $("#btnSubir").onclick = panelSubir;
+  const varios = $("#btnVarios");
+  varios.textContent = ELIGIENDO ? "Listo" : "Elegir varios";
+  varios.className = ELIGIENDO ? "b-tinta" : "b-out";
 }
 
-/* Lo elegido en el modo edición, por id. Sobrevive a cambiar de categoría: se
-   eligen tres de Cortes, dos de Color y se mueven los cinco juntos. */
-const ELEGIDOS = new Set();
-
-function pintarSeleccion(){
-  const barra=$("#listaItems").querySelector(".barra-sel");
-  if(!barra) return;
-  const filas=[...$("#listaItems").querySelectorAll(".item-row .sel")];
-  const aca=filas.filter(c=>c.checked).length, n=ELEGIDOS.size, afuera=n-aca;
-  barra.querySelector(".cuantos").textContent = n === 0 ? "Ninguno elegido"
-    : `${n} elegido${n===1?"":"s"}` + (afuera ? ` · ${afuera} de otra${afuera===1?"":"s"} categoría${afuera===1?"":"s"}` : "");
-  barra.classList.toggle("hay", n > 0);
-  ["ninguno","mover"].forEach(c => barra.querySelector("."+c).disabled = n === 0);
-  barra.querySelector(".todos").disabled = aca === filas.length;
+function renglonItem(it, verCat){
+  const tipo = tipoDe(it);
+  const meta = [verCat ? `<span class="cat">${esc(titulo(it.categoria))}</span>` : "",
+    tipo !== "serv" ? `<span class="chip-tipo ${tipo}">${tipo === "prod" ? "Producto" : "Depilación"}</span>` : ""].join("");
+  return `<button type="button" class="renglon${ELEGIDOS.has(it.id) ? " marcado" : ""}" data-id="${it.id}"${
+      ELIGIENDO ? ` aria-pressed="${ELEGIDOS.has(it.id)}"` : ""}>
+    <span class="sel" aria-hidden="true">${icono("guardar")}</span>
+    <span class="que"><span class="nom">${esc(it.nombre)}</span>${meta ? `<span class="meta">${meta}</span>` : ""}</span>
+    <span class="der"><b>${fmt(it.precio)}</b><small>transf ${fmt(it.precio_transfer || 0)}</small></span>
+    <span class="flecha">${icono("flecha")}</span></button>`;
 }
 
-// Mover un ítem elegido que no está en pantalla: se escribe directo el cambio pendiente.
-function moverSinFila(id, destino){
-  const it = ITEMS_ALL.find(i => i.id === id);
-  if(!it) return;
-  const base = CAMBIOS.get(id) || {nombre:it.nombre, precio:it.precio, duracion:it.duracion_min || 0};
-  const ahora = {nombre:base.nombre, precio:base.precio, categoria:destino, duracion:base.duracion};
-  const original = {nombre:it.nombre, precio:it.precio, categoria:it.categoria, duracion:it.duracion_min || 0};
-  if(JSON.stringify(ahora) === JSON.stringify(original)) CAMBIOS.delete(id);
-  else CAMBIOS.set(id, {...ahora, catOriginal:it.categoria, nombreViejo:it.nombre});
-}
-
-/* Lo tocado en el modo edición, de TODAS las categorías, hasta que se guarda.
-   Clave: el id del ítem. */
-const CAMBIOS = new Map();
-
-function pintarBarra(){
-  const btn=$("#btnGuardarTodos"), nota=btn && btn.nextElementSibling;
-  if(!btn) return;
-  const n = CAMBIOS.size;
-  const cats = new Set([...CAMBIOS.values()].map(c=>c.catOriginal)).size;
-  btn.style.display = n ? "" : "none";
-  btn.textContent = `Guardar ${n} ${n===1?"cambio":"cambios"}`;
-  nota.textContent = n
-    ? (cats > 1 ? `Sin guardar todavía · ${cats} categorías tocadas` : "Sin guardar todavía.")
-    : "Se guardan todos juntos, de todas las categorías.";
-}
-
-/* Se guarda TODO lo tocado, esté o no en la categoría que se está viendo. La
-   razón de estar en este modo es cambiar varios, y ahí "varios" cruza
-   categorías: los precios suben para todo el catálogo, no para una sola. */
-async function guardarTodos(){
-  const pendientes = [...CAMBIOS.entries()];
-  const malos = [];
-  for(const [id, v] of pendientes){
-    if(!v.nombre || !(v.precio > 0)){ malos.push(`${v.nombreViejo} (nombre o precio vacío)`); continue; }
-    const r = await authFetch(`/api/items/${id}`, {method:"PUT",
-      headers:{"Content-Type":"application/json"},
-      body: JSON.stringify({nombre:v.nombre, precio:v.precio, categoria: v.categoria,
-                            duracion_min: v.duracion})});
-    if(r.ok) CAMBIOS.delete(id); else malos.push(v.nombreViejo);
-  }
-  if(malos.length) toast("No se pudieron guardar: " + malos.join(", "));
-  else toast(`${pendientes.length} ${pendientes.length===1?"ítem guardado":"ítems guardados"}`);
-  ELEGIDOS.clear();
-  ITEMS_ALL = await (await authFetch("/api/items/all")).json();
-  await cargarCats();          // redibuja con los precios de transferencia nuevos
-}
-
-/* El atajo a los porcentajes: prende el filtro de comisión y el modo edición
-   juntos, que es lo que hay que combinar para ver todos los porcentajes del
-   catálogo uno abajo del otro. Separados, había que saber que se usaban así. */
-$("#btnComisiones").onclick = () => {
-  $("#buscarItem").value = "";
-  $("#soloComision").classList.add("on");
-  if(!modoEdicion) $("#btnEditarTodos").click();
-  else filtrarItems();
-};
-
-/* El botón que cambia de modo. Al apagarlo se redibuja de cero: si quedó algo
-   tipeado sin guardar, la lista vuelve a mostrar lo que está en la base y no lo
-   que se había escrito, que es lo que corresponde ver cuando se está leyendo. */
-$("#btnEditarTodos").onclick=async()=>{
-  const pendientes=CAMBIOS.size;
-  if(modoEdicion && pendientes &&
-     !await confirmar(`Hay ${pendientes} ${pendientes===1?"cambio":"cambios"} sin guardar.\n\n¿Salir igual y perderlos?`, { si: "Salir sin guardar", peligro: true })) return;
-  CAMBIOS.clear();
-  ELEGIDOS.clear();
-  modoEdicion=!modoEdicion;
-  const b=$("#btnEditarTodos");
-  b.textContent = modoEdicion ? "✓ Listo" : "Editar todos";
-  b.className = modoEdicion ? "b-tinta" : "b-out";
-  $("#panelNuevoItem").innerHTML="";
-  cerrarPaneles();
-  filtrarItems();
-};
-
-// Uno solo abierto en toda la tarjeta, el de crear incluido.
-function cerrarPaneles(){
-  document.querySelectorAll("#catalogo .panel-edicion, #listaItems ~ .ficha-item").forEach(p=>p.remove());
-  document.querySelectorAll(".btn-item.abierto").forEach(b=>b.classList.remove("abierto"));
-}
-
-/* La ficha de un ítem, la misma para editar y para cargar uno nuevo. Todo junto
-   y un solo Guardar: con un botón por campo se guarda uno y se pierde el otro
-   sin que nada avise. El porcentaje aparece recién con la comisión prendida,
-   porque hasta entonces no significa nada. */
-function fichaItem(it){
+/* El mismo panel para editar uno y para cargar uno nuevo: el día que se agregue
+   un campo no queda pidiéndose solo en uno de los dos. */
+function panelItem(it){
   const nuevo = !it;
-  const pan = document.createElement("div");
-  pan.className = "ficha-item";
-  pan.innerHTML = `
-    <div class="ficha-cab">
-      <h3>${nuevo ? "Ítem nuevo" : "Editar ítem"}</h3>
-      <button type="button" class="cerrar" aria-label="Cerrar">${icono("cruz")}</button>
-    </div>
-    <div class="ficha-campos">
-      <div class="campo ancho"><label>Nombre</label>
-        <input class="f-nombre" type="text" maxlength="60" placeholder="Ej: Corte de puntas"></div>
-      <div class="campo"><label>Precio en efectivo</label>
-        <input class="f-precio" type="number" min="0" inputmode="numeric" placeholder="0"></div>
-      <div class="campo"><label>Categoría</label>
-        <input class="f-cat" list="cats" maxlength="60" placeholder="existente o nueva"></div>
-      <div class="campo"><label>Duración (min)</label>
-        <input class="f-dur" type="number" min="0" max="720" step="5" inputmode="numeric" placeholder="Ej: 45"></div>
-    </div>
-    <div class="ficha-marcas">
-      <button type="button" class="marca f-prod">
-        <span class="tilde">✓</span> Es producto
-        <span class="sub">descuenta stock al venderlo</span>
-      </button>
-      <button type="button" class="marca f-depi">
-        <span class="tilde">✓</span> Es depilación
-        <span class="sub">entra en el reparto de la sesión, no en comisiones</span>
-      </button>
-    </div>
-    <p class="ficha-pie">La categoría se escribe: nace con el primer ítem que la use y
-      desaparece sola cuando se queda sin ninguno. El precio de transferencia se
-      calcula al guardar.</p>
-    <div class="ficha-acc">
-      ${nuevo ? "" : `<button class="b-del borrar">Eliminar</button>`}
-      <span class="separa"></span>
-      <button class="b-out cancelar">Cancelar</button>
-      <button class="b-ok guardar">${nuevo ? "Agregar" : "Guardar"}</button>
-    </div>`;
-  const $$ = s => pan.querySelector(s);
+  const cats = categorias();
+  let tipo = it ? tipoDe(it) : "serv";
+  const catIni = it ? it.categoria : (CAT ?? cats[0] ?? "");
+  const p = abrirPanel({
+    titulo: nuevo ? "Ítem nuevo" : "Editar",
+    cuerpo: `
+      <div class="campo-p"><label for="fNombre">Nombre</label>
+        <input id="fNombre" maxlength="60" placeholder="Ej: Corte de puntas" autocomplete="off"></div>
+      <div class="campo-p"><label for="fPrecio">Precio en efectivo</label>
+        <div class="plata-in"><span>$</span><input id="fPrecio" inputmode="numeric" placeholder="0" autocomplete="off"></div>
+        <p class="ayuda" id="fTransf"></p></div>
+      <div class="campo-p"><span class="rot">Qué es</span>
+        <div class="segmento" id="fTipo">${TIPOS.map(([k, t]) => `<button type="button" data-t="${k}">${t}</button>`).join("")}</div>
+        <p class="ayuda" id="fTipoAyuda"></p></div>
+      <div class="campo-p"><label for="fCat">Categoría</label>
+        <select id="fCat">${cats.map(c => `<option>${esc(c)}</option>`).join("")}<option value="__nueva">+ Nueva categoría…</option></select>
+        <input id="fCatNueva" maxlength="60" placeholder="Nombre de la categoría nueva" autocomplete="off" hidden></div>`,
+    pie: `${nuevo ? "" : `<button type="button" class="quieto" id="fBorrar">Eliminar</button>`}<span class="separa"></span>
+      <button type="button" class="b-out" id="fCancelar">Cancelar</button>
+      <button type="button" class="b-ok" id="fGuardar">${nuevo ? "Agregar" : "Guardar"}</button>`,
+  });
+  const $p = p.$;
+  $p("#fNombre").value = it ? it.nombre : "";
+  $p("#fPrecio").value = it && it.precio ? it.precio.toLocaleString("es-AR") : "";
+  const pintarTransf = v => { $p("#fTransf").innerHTML = v ? `Por transferencia: <b>${fmt(calcularTransfer(v))}</b>` : "El de transferencia se calcula solo."; };
+  enPesos($p("#fPrecio"), pintarTransf);
+  pintarTransf(aPesos($p("#fPrecio").value));
 
-  $$(".f-nombre").value = it ? it.nombre : "";
-  $$(".f-precio").value = it ? it.precio : "";
-  $$(".f-cat").value    = it ? (it.categoria || catActual) : (catActual || "");
-  $$(".f-dur").value    = it && it.duracion_min ? it.duracion_min : "";
-  const marcar = (b, on) => b.classList.toggle("on", !!on);
-  marcar($$(".f-prod"), it && it.es_producto);
-  marcar($$(".f-depi"), it && it.es_depilacion);
-
-  $$(".f-prod").onclick = () => $$(".f-prod").classList.toggle("on");
-  // Marcarlo depilación le saca la comisión, si tenía: se reparte, no se comisiona.
-  $$(".f-depi").onclick = () => $$(".f-depi").classList.toggle("on");
-
-  const cerrar = () => { pan.remove(); document.querySelectorAll(".btn-item.abierto").forEach(b=>b.classList.remove("abierto")); };
-  $$(".cerrar").onclick = cerrar;
-  $$(".cancelar").onclick = cerrar;
-
-  $$(".guardar").onclick = async () => {
-    const nombre = $$(".f-nombre").value.trim();
-    const precio = aPesos($$(".f-precio").value);
-    const categoria = $$(".f-cat").value.trim();
-    if(!nombre){ toast("El nombre no puede quedar vacío"); return; }
-    if(!(precio > 0)){ toast("El precio tiene que ser mayor a 0"); return; }
-    if(!categoria){ toast("Falta la categoría"); return; }
-    const cuerpo = {nombre, precio, categoria,
-                    duracion_min: parseInt($$(".f-dur").value, 10) || 0,
-                    es_producto: $$(".f-prod").classList.contains("on"),
-                    es_depilacion: $$(".f-depi").classList.contains("on")};
-    const r = nuevo
-      ? await authFetch("/api/items", {method:"POST", headers:{"Content-Type":"application/json"},
-          body: JSON.stringify(cuerpo)})
-      : await authFetch(`/api/items/${it.id}`, {method:"PUT", headers:{"Content-Type":"application/json"},
-          body: JSON.stringify(cuerpo)});
-    if(!r.ok){ toast((await r.json().catch(()=>({}))).detail || "No se pudo guardar"); return; }
-    toast(nuevo ? "Ítem agregado" : "Guardado");
-    if(nuevo){ $("#panelNuevoItem").innerHTML = ""; catActual = categoria; $("#buscarItem").value = ""; }
-    ITEMS_ALL = await (await authFetch("/api/items/all")).json();
-    await cargarCats();
+  const pintarTipo = () => {
+    $p("#fTipo").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.t === tipo));
+    $p("#fTipoAyuda").textContent = AYUDA_TIPO[tipo] || "";
+    $p("#fTipoAyuda").hidden = !AYUDA_TIPO[tipo];
   };
+  $p("#fTipo").querySelectorAll("button").forEach(b => b.onclick = () => { tipo = b.dataset.t; pintarTipo(); });
+  pintarTipo();
 
-  const borrar = $$(".borrar");
-  if(borrar) borrar.onclick = async () => {
-    if(!await confirmar(`¿Eliminar "${it.nombre}"?\n\nDeja de aparecer al facturar. Los tickets viejos que lo tienen no se tocan.`, { si: "Eliminar", peligro: true })) return;
-    const r = await authFetch(`/api/items/${it.id}`, {method:"DELETE"});
-    if(!r.ok){ toast("No se pudo eliminar"); return; }
-    toast("Eliminado");
-    ITEMS_ALL = await (await authFetch("/api/items/all")).json();
-    await cargarCats();
+  const sel = $p("#fCat"), catNueva = $p("#fCatNueva");
+  const pintarCat = () => { catNueva.hidden = sel.value !== "__nueva"; };
+  sel.value = cats.includes(catIni) ? catIni : "__nueva";
+  pintarCat();
+  sel.onchange = () => { pintarCat(); if(!catNueva.hidden) catNueva.focus(); };
+
+  $p("#fCancelar").onclick = p.cerrar;
+  const guardar = $p("#fGuardar");
+  guardar.onclick = async () => {
+    const nombre = $p("#fNombre").value.trim(), precio = aPesos($p("#fPrecio").value);
+    const categoria = sel.value === "__nueva" ? catNueva.value.trim() : sel.value;
+    if(!nombre){ toast("Falta el nombre"); $p("#fNombre").focus(); return; }
+    if(!(precio > 0)){ toast("Falta el precio"); $p("#fPrecio").focus(); return; }
+    if(!categoria){ toast("Falta el nombre de la categoría"); catNueva.focus(); return; }
+    const cuerpo = {nombre, precio, categoria, es_producto: tipo === "prod", es_depilacion: tipo === "depi"};
+    guardar.disabled = true;
+    const r = await authFetch(nuevo ? "/api/items" : `/api/items/${it.id}`, {method: nuevo ? "POST" : "PUT",
+      headers: {"Content-Type": "application/json"}, body: JSON.stringify(cuerpo)}).catch(() => null);
+    if(!r || !r.ok){
+      guardar.disabled = false;
+      toast((r && (await r.json().catch(() => ({}))).detail) || "No se pudo guardar"); return;
+    }
+    p.cerrar();
+    CAT = categoria; $("#buscarItem").value = "";
+    toast(nuevo ? `"${nombre}" agregado` : "Guardado");
+    await cargarCatalogo();
   };
+  p.panel.querySelectorAll("input").forEach(i => i.addEventListener("keydown", ev => { if(ev.key === "Enter") guardar.click(); }));
 
-  pan.querySelectorAll("input").forEach(i => i.addEventListener("keydown", ev => {
-    if(ev.key === "Enter") $$(".guardar").click();
-    if(ev.key === "Escape") cerrar();
-  }));
-  setTimeout(() => $$(".f-nombre").focus(), 0);
-  return pan;
+  if(!nuevo) $p("#fBorrar").onclick = async () => {
+    if(!await confirmar(`¿Eliminar "${it.nombre}"?\n\nDeja de aparecer al facturar. Los tickets viejos que lo tienen no se tocan.`,
+        { si: "Eliminar", peligro: true })) return;
+    const r = await authFetch(`/api/items/${it.id}`, {method: "DELETE"}).catch(() => null);
+    if(!r || !r.ok){ toast("No se pudo eliminar"); return; }
+    p.cerrar(); toast(`"${it.nombre}" eliminado`);
+    await cargarCatalogo();
+  };
+  setTimeout(() => (nuevo ? $p("#fNombre") : $p("#fPrecio")).focus(), 0);
 }
 
-/* Cargar uno nuevo: la misma ficha, vacía, colgada del botón de arriba en vez
-   de una tarjeta. Un solo dibujante para las dos, así el día que se agregue un
-   campo no queda pidiéndose solo al editar. */
-$("#btnNuevoItem").onclick = () => {
-  const caja = $("#panelNuevoItem");
-  if(caja.firstChild){ caja.innerHTML = ""; return; }   // el mismo botón lo cierra
-  cerrarPaneles();
-  const ficha = fichaItem(null);
-  ficha.classList.add("nueva");
-  ficha.querySelector(".cancelar").onclick = () => { caja.innerHTML = ""; };
-  ficha.querySelector(".cerrar").onclick   = () => { caja.innerHTML = ""; };
-  caja.appendChild(ficha);
-};
+/* Lo elegido va todo junto en un pedido: o se guardan todos o ninguno, y con el
+   internet del local no queda la mitad subida. */
+async function guardarLote(items){
+  const r = await authFetch("/api/items/lote", {method: "PUT", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({items})}).catch(() => null);
+  if(!r || !r.ok){ toast((r && (await r.json().catch(() => ({}))).detail) || "No se pudo guardar"); return false; }
+  ELEGIDOS.clear(); ELIGIENDO = false;
+  await cargarCatalogo();
+  return true;
+}
 
-// Uno solo abierto en toda la tarjeta, el de crear incluido.
-$("#btnRenombrar").onclick=async()=>{
-  // Renombrar necesita UNA categoría. Con "Todas" o con un filtro puesto no hay
-  // ninguna elegida, y antes esto abría un prompt que decía "undefined".
-  const cat = catFiltro || catActual;
-  if(!cat){ toast("Elegí una categoría para renombrarla"); return; }
-  const nuevo=await preguntar({ titulo: `Renombrar "${cat}"`, si: "Renombrar", pideTexto: true, linea: true, valor: cat, minimo: 1 });
-  if(!nuevo||nuevo.trim()===cat)return;
-  await authFetch("/api/categorias",{method:"PUT",headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({viejo:cat,nuevo:nuevo.trim()})});
-  if(catActual === cat) catActual = nuevo.trim();
-  if(catFiltro === cat) catFiltro = nuevo.trim();
-  toast("Categoría renombrada");await cargarCats();
-};
+// Para arriba al múltiplo elegido, como el de transferencia: un precio nunca baja por redondear
+const subido = (precio, pct, red) => Math.ceil(precio * (100 + pct) / (100 * red)) * red;
+
+function panelSubir(){
+  const items = ITEMS_ALL.filter(i => ELEGIDOS.has(i.id));
+  let pct = 10, red = 100;
+  const p = abrirPanel({ centro: true,
+    titulo: `Subir el precio de ${plural(items.length, "ítem", "ítems")}`,
+    cuerpo: `
+      <div class="campo-p"><span class="rot">Cuánto</span><div class="rapidos" id="sPct"></div></div>
+      <div class="campo-p"><span class="rot">Redondear a</span>
+        <div class="segmento" id="sRed">${[100, 500, 1000].map(r => `<button type="button" data-r="${r}">${fmt(r)}</button>`).join("")}</div></div>
+      <div class="tabla-scroll"><table class="previa"><thead><tr><th>Ítem</th><th>Hoy</th><th>Queda</th><th>Transf.</th></tr></thead>
+        <tbody id="sFilas"></tbody></table></div>`,
+    pie: `<span class="separa"></span><button type="button" class="b-out" id="sCancelar">Cancelar</button>
+      <button type="button" class="b-ok" id="sAplicar"></button>`,
+  });
+  const $p = p.$;
+  const pintar = () => {
+    $p("#sRed").querySelectorAll("button").forEach(b => b.classList.toggle("on", Number(b.dataset.r) === red));
+    $p("#sFilas").innerHTML = items.map(i => `<tr><td>${esc(i.nombre)}</td><td class="viejo">${fmt(i.precio)}</td>
+      <td class="nuevo">${pct ? fmt(subido(i.precio, pct, red)) : "—"}</td>
+      <td>${pct ? fmt(calcularTransfer(subido(i.precio, pct, red))) : "—"}</td></tr>`).join("");
+    $p("#sAplicar").textContent = pct ? `Subir ${plural(items.length, "precio", "precios")} un ${pct}%` : "Elegí cuánto";
+    $p("#sAplicar").disabled = !pct;
+  };
+  elegirRapido($p("#sPct"), { opciones: [5, 10, 15, 20, 25], actual: pct, texto: v => v + "%", otro: "otro %", tope: 100,
+                              alCambiar: v => { pct = v; pintar(); } });
+  $p("#sRed").querySelectorAll("button").forEach(b => b.onclick = () => { red = Number(b.dataset.r); pintar(); });
+  $p("#sCancelar").onclick = p.cerrar;
+  $p("#sAplicar").onclick = async () => {
+    $p("#sAplicar").disabled = true;
+    const ok = await guardarLote(items.map(i => ({id: i.id, precio: subido(i.precio, pct, red)})));
+    if(!ok){ $p("#sAplicar").disabled = false; return; }
+    p.cerrar(); toast(`${plural(items.length, "precio subido", "precios subidos")} un ${pct}%`);
+  };
+  pintar();
+}
+
+function panelMover(){
+  const items = ITEMS_ALL.filter(i => ELEGIDOS.has(i.id));
+  const cats = categorias();
+  const p = abrirPanel({ centro: true,
+    titulo: `Mover ${plural(items.length, "ítem", "ítems")}`,
+    cuerpo: `<div class="campo-p"><label for="mCat">A la categoría</label>
+      <select id="mCat">${cats.map(c => `<option>${esc(c)}</option>`).join("")}<option value="__nueva">+ Nueva categoría…</option></select>
+      <input id="mNueva" maxlength="60" placeholder="Nombre de la categoría nueva" autocomplete="off" hidden></div>`,
+    pie: `<span class="separa"></span><button type="button" class="b-out" id="mCancelar">Cancelar</button>
+      <button type="button" class="b-ok" id="mMover">Mover</button>`,
+  });
+  const $p = p.$, sel = $p("#mCat");
+  if(CAT !== null && cats.includes(CAT)) sel.value = CAT;
+  sel.onchange = () => { $p("#mNueva").hidden = sel.value !== "__nueva"; if(sel.value === "__nueva") $p("#mNueva").focus(); };
+  $p("#mCancelar").onclick = p.cerrar;
+  $p("#mMover").onclick = async () => {
+    const destino = sel.value === "__nueva" ? $p("#mNueva").value.trim() : sel.value;
+    if(!destino){ toast("Falta el nombre de la categoría"); $p("#mNueva").focus(); return; }
+    $p("#mMover").disabled = true;
+    const n = items.length;
+    CAT = destino; $("#buscarItem").value = "";
+    if(!await guardarLote(items.map(i => ({id: i.id, categoria: destino})))){ $p("#mMover").disabled = false; return; }
+    p.cerrar(); toast(`${plural(n, "ítem movido", "ítems movidos")} a ${destino}`);
+  };
+}
+
+async function renombrarCategoria(){
+  const viejo = CAT;
+  const nuevo = (await preguntar({ titulo: `Renombrar "${viejo}"`, si: "Renombrar", pideTexto: true, linea: true, valor: viejo, minimo: 1 }) || "").trim();
+  if(!nuevo || nuevo === viejo) return;
+  const r = await authFetch("/api/categorias", {method: "PUT", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({viejo, nuevo})}).catch(() => null);
+  if(!r || !r.ok){ toast("No se pudo renombrar"); return; }
+  CAT = nuevo; toast("Categoría renombrada");
+  await cargarCatalogo();
+}
+
+$("#buscarItem").oninput = pintarCatalogo;
+$("#btnVarios").onclick = () => { ELIGIENDO = !ELIGIENDO; ELEGIDOS.clear(); pintarCatalogo(); };
+$("#btnNuevoItem").onclick = () => panelItem(null);
+$("#catalogo .buscar-ico").insertAdjacentHTML("afterbegin", icono("buscar"));
 
 // --- Usuarios ---
 // Se dibuja para leer. Los campos aparecen al pedirlos, y de a uno: nombre y
@@ -1279,7 +997,7 @@ if($("#btnVarias")) $("#btnVarias").onclick = () => {
   $("#btnVarias").classList.toggle("on", !b.hidden);
 };
 
-["#listaItems","#listaUsuarios"].forEach(sel=>{
+["#listaUsuarios"].forEach(sel=>{
   const cont = $(sel);
   if(!cont) return;
   // Se escucha el cambio de contenido en vez de llamar a acotar() desde cada
@@ -1294,6 +1012,6 @@ addEventListener("resize", ()=>document.querySelectorAll(".lista-scroll").forEac
 
 // Las cinco listas se dibujan solas al crearse (listaEditable() ya llama a su
 // recargar()). Acá quedan las dos que tienen carga propia.
-cargarCats();
+cargarCatalogo();
 if(DUENO) cargarUsuarios();
 

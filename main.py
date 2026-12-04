@@ -394,6 +394,10 @@ class ItemEdit(BaseModel):
     es_depilacion: bool | None = None
     comision_pct: int | None = None
     duracion_min: int | None = None       # 0 la saca
+class ItemLote(BaseModel):
+    id: int; precio: int | None = None; categoria: str | None = None
+class ItemsLoteIn(BaseModel):
+    items: list[ItemLote]
 class ComisionesIn(BaseModel):
     ids: list[int]
     pct: int | None = None                # None o 0 = ese servicio no paga comisión
@@ -2007,6 +2011,29 @@ try:
 except Exception as _e:
     print('Aviso: no se pudieron pasar los valores generales:', _e)
 
+MARCA_DURACION_A_MANO = "duracion_a_mano_desde"
+
+def duracion_a_mano_desde(db) -> str | None:
+    """Desde qué día cada trabajo lleva la duración que carga ella.
+
+    Lo de antes sigue con la del catálogo: es con la que se venía contando, y
+    pedirle de golpe la duración de dos semanas de trabajos frenaba el pago.
+    """
+    fila = db.query(models.Config).filter_by(clave=MARCA_DURACION_A_MANO).first()
+    return fila.valor if fila else None
+
+def migrar_duracion_a_mano():
+    from sqlalchemy.orm import Session as _S
+    with _S(engine) as db:
+        if db.query(models.Config).filter_by(clave=MARCA_DURACION_A_MANO).first(): return
+        db.add(models.Config(clave=MARCA_DURACION_A_MANO, valor=hoy_argentina().isoformat()))
+        db.commit()
+
+try:
+    migrar_duracion_a_mano()
+except Exception as _e:
+    print('Aviso: no se pudo marcar la duración a mano:', _e)
+
 try:
     marcar_senas_con_descuento()
 except Exception as _e:
@@ -2025,6 +2052,10 @@ def resumen_pendiente(db, empleado, hasta: date | None = None) -> dict:
     pagar se saca la foto. Sin `hasta`, todo lo pendiente hasta hoy. Un trabajo
     SIN duración no suma, aparece marcado y frena el pago.
     """
+    a_mano = duracion_a_mano_desde(db)
+    def del_catalogo(item, cantidad, fecha):
+        if not item or not a_mano or fecha >= a_mano: return 0
+        return (item.duracion_min or 0) * (cantidad or 1)
     # La foto que se guarda al pagar sale de acá, así que lo pagado conserva el
     # valor con el que se pagó aunque después se le cambie.
     vh = vh_de(empleado)
@@ -2049,7 +2080,7 @@ def resumen_pendiente(db, empleado, hasta: date | None = None) -> dict:
         if fecha > tope: continue
         pct_linea = pct_de(item)
         propios = minutos_por_linea.get(linea.id) or 0
-        catalogo = (item.duracion_min or 0) * (linea.cantidad or 1)
+        catalogo = del_catalogo(item, linea.cantidad, fecha)
         trabajos.append({
             "id": id_por_linea.get(linea.id), "linea_id": linea.id,
             "comprobante_id": comp.id, "numero": comp.numero,
@@ -2076,7 +2107,7 @@ def resumen_pendiente(db, empleado, hasta: date | None = None) -> dict:
         item = db.get(models.Item, t.item_id) if t.item_id else None
         b = base_suelto(t, item) if item else 0
         p = pct_de(item)
-        catalogo = ((item.duracion_min or 0) if item else 0) * (t.cantidad or 1)
+        catalogo = del_catalogo(item, t.cantidad, t.fecha)
         trabajos.append({
             "id": t.id, "linea_id": None, "comprobante_id": None, "numero": None,
             "cliente_id": None, "fecha": t.fecha, "pct": p,
@@ -2897,8 +2928,8 @@ def _dm(iso: str | None) -> str:
 def frenar_pago(emp, r):
     """Lo que no deja pagar, dicho con el nombre de quién es."""
     if r["sin_tiempo"]:
-        raise HTTPException(400, f"{emp.nombre}: {r['sin_tiempo']} trabajo(s) sin duración, ni en el "
-                                 "catálogo ni cargada. Sin eso no se sabe cuántas horas pagar aparte.")
+        raise HTTPException(400, f"{emp.nombre}: {r['sin_tiempo']} trabajo(s) sin duración. "
+                                 "Sin eso no se sabe cuántas horas pagar aparte.")
     if r["dias_sin_horas"]:
         raise HTTPException(400, f"{emp.nombre}: falta el horario del " + ", ".join(
             _dm(f) for f in r["dias_sin_horas"]) + ". Sin horas, esos días se pagan solo por comisión.")
@@ -3167,9 +3198,8 @@ def crear_trabajo_suelto(t: TrabajoSueltoIn, user = Depends(usuario_actual),
     if not item: raise HTTPException(404, "Ese ítem no existe")
     if not item.es_comision: raise HTTPException(400, "Ese ítem no se paga por comisión")
     if t.cantidad < 1: raise HTTPException(400, "La cantidad tiene que ser al menos 1")
-    # Con duración sí o sí, la suya o la del catálogo. Un trabajo sin tiempo no
-    # se puede pagar bien: no se sabe cuánto descontarle a las horas del día.
-    if t.minutos < 0 or (not t.minutos and not item.duracion_min):
+    # Sin tiempo no se sabe cuánto descontarle a las horas del día.
+    if not t.minutos or t.minutos < 0:
         raise HTTPException(400, "Poné cuánto duró el trabajo")
     if t.minutos > 24 * 60: raise HTTPException(400, "Duración fuera de rango")
     try:
@@ -3653,6 +3683,33 @@ def crear_item(item: ItemIn, user = Depends(usuario_actual), db: Session = Depen
                         comision_pct=validar_pct(item.comision_pct) if con_comision else None)
     db.add(nuevo); db.commit(); db.refresh(nuevo); return {"id": nuevo.id}
 
+# Antes que /api/items/{item_id}: si no, "lote" se lee como un id y rebota con 422.
+@app.put("/api/items/lote")
+def editar_items_lote(datos: ItemsLoteIn, _ = Depends(usuario_actual), db: Session = Depends(get_db)):
+    """Subir precios o mover de categoría a varios: se guardan todos o ninguno."""
+    if not datos.items: raise HTTPException(400, "No hay nada para guardar")
+    if len(datos.items) > 500: raise HTTPException(400, "Son demasiados de una vez")
+    if len({x.id for x in datos.items}) != len(datos.items): raise HTTPException(400, "Hay un ítem repetido")
+    # Primero se revisan todos y después se toca: un error a la mitad no deja nada escrito.
+    items = []
+    for x in datos.items:
+        item = db.get(models.Item, x.id)
+        if not item: raise HTTPException(404, "Uno de los ítems ya no existe")
+        if x.precio is not None:
+            if x.precio <= 0: raise HTTPException(400, f"El precio de {item.nombre} tiene que ser mayor a 0")
+            exigir_precio_real(x.precio, item.nombre)
+        if x.categoria is not None:
+            exigir_largo(x.categoria, LARGO_NOMBRE, "La categoría")
+            if not x.categoria.strip(): raise HTTPException(400, "Falta la categoría")
+        items.append((item, x))
+    for item, x in items:
+        if x.precio is not None:
+            item.precio = x.precio
+            item.precio_transfer = calcular_transfer(x.precio)
+        if x.categoria is not None: item.categoria = x.categoria.strip()
+    db.commit()
+    return {"ok": True, "cambiados": len(datos.items)}
+
 @app.put("/api/items/{item_id}")
 def editar_item(item_id: int, cambios: ItemEdit, user = Depends(usuario_actual), db: Session = Depends(get_db)):
     item = db.get(models.Item, item_id)
@@ -3732,6 +3789,8 @@ def borrar_item(item_id: int, _ = Depends(usuario_actual), db: Session = Depends
 
 @app.put("/api/categorias")
 def renombrar_categoria(datos: RenombrarCat, _ = Depends(usuario_actual), db: Session = Depends(get_db)):
+    exigir_largo(datos.nuevo, LARGO_NOMBRE, "La categoría")
+    if not datos.nuevo.strip(): raise HTTPException(400, "Falta el nombre de la categoría")
     n = db.query(models.Item).filter(models.Item.categoria == datos.viejo).update(
         {models.Item.categoria: datos.nuevo.strip()})
     db.commit(); return {"actualizados": n}

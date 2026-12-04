@@ -1,5 +1,5 @@
 /* Sueldos. La empleada entra con su código y ve lo que le toca: carga su horario
-   de cada día, corrige la duración de un trabajo que no fue la del catálogo y
+   de cada día, cuánto duró cada trabajo y
    pide un adelanto o se lleva un producto. La dueña paga lo trabajado hasta un
    día, a varias juntas. La cuenta la hace siempre el servidor. */
 requireLogin(); pintarNav(); ajustarPorRol();
@@ -666,7 +666,7 @@ function cartelDuracion(emp, t){
   const actual = t.minutos || 0;
   cartelForm({
     titulo: `¿Cuánto duró ${t.nombre}?`,
-    texto: t.duracion_catalogo ? `En el catálogo dice ${hhmm(t.duracion_catalogo)}.` : "Este servicio no tiene duración en el catálogo.",
+    texto: t.duracion_catalogo ? `En el catálogo decía ${hhmm(t.duracion_catalogo)}.` : "",
     cuerpo: `<div class="dos-campos">
       <div><label for="durH">Horas</label><input id="durH" type="number" inputmode="numeric" min="0" max="12" value="${Math.floor(actual/60) || ""}"></div>
       <div><label for="durM">Minutos</label><input id="durM" type="number" inputmode="numeric" min="0" max="59" step="5" value="${actual % 60 || ""}"></div></div>`,
@@ -679,7 +679,7 @@ function cartelDuracion(emp, t){
       return await guardarDuracion(emp, t, m);
     }});
 }
-// Cero vuelve a la duración del catálogo.
+// Cero la deja sin cargar, o con la del catálogo si el trabajo es de antes de cargarla a mano.
 const guardarDuracion = (emp, t, minutos) => mandar("/api/sueldos/trabajo-minutos", "PUT", t.suelto
   ? {empleado_id: emp, trabajo_id: t.id, minutos}
   : {empleado_id: emp, linea_id: t.linea_id, minutos});
@@ -908,26 +908,16 @@ function abrirFormTrabajo(boton){
     <button class="b-ok fOk">Agregar</button>
     <button class="b-out fNo">Cancelar</button>`;
   boton.after(caja);
-  // La duración viene del catálogo: se toca solo si no fue la de siempre.
   const sel = caja.querySelector(".fItem");
-  const ponerDuracion = () => {
-    const it = ITEMS.find(i => String(i.id) === sel.value), m = (it && it.duracion_min) || 0;
-    caja.querySelector(".fHoras").value = m >= 60 ? Math.floor(m/60) : "";
-    caja.querySelector(".fMin").value = m % 60 || "";
-  };
-  sel.onchange = ponerDuracion; ponerDuracion();
   caja.querySelector(".fNo").onclick = () => caja.remove();
   caja.querySelector(".fOk").onclick = async () => {
     const minutos = (parseInt(caja.querySelector(".fHoras").value,10)||0)*60
                   + (parseInt(caja.querySelector(".fMin").value,10)||0);
     if(minutos <= 0){ toast("Poné cuánto duró el trabajo"); return; }
-    // La del catálogo va en cero: así el servidor la multiplica por la cantidad
-    // y la sigue si después se corrige el catálogo.
-    const it = ITEMS.find(i => String(i.id) === sel.value);
     await mandar("/api/sueldos/trabajo-suelto", "POST", {
       empleado_id: emp, item_id: Number(sel.value),
       cantidad: Math.max(1, parseInt(caja.querySelector(".fCant").value,10)||1),
-      fecha, minutos: it && it.duracion_min === minutos ? 0 : minutos});
+      fecha, minutos});
   };
   sel.focus();
 }
@@ -1093,7 +1083,14 @@ function entrarCon(d){
 /* Cada empleada con su valor hora y cada servicio con su comisión: no hay
    generales. Los valores se ven escritos y se cambian con el lápiz, con Guardar:
    un casillero siempre abierto es un número tipeado sin querer. */
-let FILTRO_C = { q: "", cat: "", pct: "" }, ELEGIDOS = new Set(), V_EMPS = [], V_ITEMS = [];
+/* ---------- Valores y comisiones ----------
+   Igual que el catálogo de Admin: renglones para leer y un panel aparte para
+   cambiar. En la lista no se abre ningún casillero. */
+let V_EMPS = [], V_ITEMS = [], CAT_C = null, PCT_C = null, ELIGIENDO_C = false, ELEGIDOS = new Set();
+const PCTS = [10, 20, 30, 40, 50];
+const AVISO_RECALCULO = "Lo que falta pagar se recalcula; lo ya pagado no cambia.";
+const conComision = i => i.es_comision && i.comision_pct;
+const leQueda = (precio, pct) => Math.round(precio * pct / 100);
 
 async function pintarValores(){
   try{
@@ -1103,239 +1100,316 @@ async function pintarValores(){
     ]);
   }catch(e){ toast("No se pudo cargar"); return; }
   V_ITEMS = V_ITEMS.filter(i => !i.es_depilacion);
-  pintarTablaEmpleadas();
-  pintarTablaComisiones();
+  pintarEmpleadas();
+  pintarComisiones();
 }
 
-function pintarTablaEmpleadas(){
+function pintarEmpleadas(){
   const cont = $("#tablaEmpleadas");
-  cont.innerHTML = V_EMPS.length ? `<div class="tabla-scroll"><table class="tabla-v">
-    <thead><tr><th>Empleada</th><th>Código</th><th class="n">Valor hora</th><th class="n">Fijo por semana</th><th class="c">Cobra sueldo</th></tr></thead>
-    <tbody>${V_EMPS.map(e => `<tr>
-      <td><b>${esc(e.nombre)}</b></td>
-      <td>${e.codigo ? `<span class="codigo">${esc(e.codigo)}</span>`
-          : `<span class="det">${!e.cobra_sueldo ? "—" : e.tiene_pin ? "lo ves cuando vuelva a entrar" : "lo elige al entrar"}</span>`}</td>
-      <td class="n">${e.cobra_sueldo ? `<span class="valor-ed">${e.valor_hora != null ? `<b class="v">${fmt(e.valor_hora)}</b>`
-          : e.fijo_semanal ? `<span class="det">—</span>` : `<span class="falta">Falta</span>`}<button class="lapiz" data-vh="${e.id}" aria-label="Cambiar el valor hora de ${esc(e.nombre)}">${icono("lapiz")}</button></span>`
-          : `<span class="det">—</span>`}</td>
-      <td class="n">${e.cobra_sueldo ? `<span class="valor-ed">${e.fijo_semanal ? `<b class="v">${fmt(e.fijo_semanal)}</b>` : `<span class="det">—</span>`}<button class="lapiz" data-fijo="${e.id}" aria-label="Cambiar el fijo por semana de ${esc(e.nombre)}">${icono("lapiz")}</button></span>`
-          : `<span class="det">—</span>`}</td>
-      <td class="c"><input type="checkbox" class="cobra" data-id="${e.id}"${e.cobra_sueldo ? " checked" : ""}
-          aria-label="${esc(e.nombre)} cobra sueldo"></td></tr>`).join("")}</tbody></table></div>`
-    : `<div class="vacio"><b>No hay empleadas</b>Se agregan en Admin.</div>`;
-  cont.querySelectorAll(".cobra").forEach(c => c.onchange = async () => {
-    const e = V_EMPS.find(x => String(x.id) === c.dataset.id);
-    if(!c.checked && !await confirmar(`${e.nombre} deja de cobrar sueldo.\n\nNo aparece para pagar ni puede entrar a Sueldos, y se le borra el valor hora. Lo ya pagado no cambia.`,
-        { si: "Sacarle el sueldo", peligro: true })){ c.checked = true; return; }
-    if(await guardarValor(`/api/empleados/${e.id}`, {cobra_sueldo: c.checked}))
-      toast(c.checked ? `${e.nombre} cobra sueldo: falta su valor hora` : `${e.nombre} ya no cobra sueldo`);
-  });
-  // En cero se le saca el fijo.
-  cont.querySelectorAll("[data-fijo]").forEach(b => b.onclick = () => {
-    const e = V_EMPS.find(x => String(x.id) === b.dataset.fijo);
-    editarEnLugar(b, e.fijo_semanal, "$", async v => {
-      if(await guardarValor(`/api/empleados/${e.id}`, {fijo_semanal: v}))
-        toast(v ? `${e.nombre}: ${fmt(v)} por semana` : `${e.nombre}: sin fijo`);
-    });
-  });
-  cont.querySelectorAll("[data-vh]").forEach(b => b.onclick = () => {
-    const e = V_EMPS.find(x => String(x.id) === b.dataset.vh);
-    editarEnLugar(b, e.valor_hora, "$", async v => {
-      if(!v) return "Poné cuánto cobra la hora";
-      if(await guardarValor(`/api/empleados/${e.id}`, {valor_hora: v})) toast(`${e.nombre}: ${fmt(v)} la hora`);
-    });
-  });
+  if(!V_EMPS.length){ cont.innerHTML = `<div class="renglones-vacio"><b>No hay empleadas</b>Se agregan en Admin.</div>`; return; }
+  cont.innerHTML = V_EMPS.map(e => {
+    const meta = !e.cobra_sueldo ? "No cobra sueldo"
+      : e.codigo ? `Código <span class="codigo">${esc(e.codigo)}</span>`
+      : e.tiene_pin ? "Su código se ve cuando vuelva a entrar" : "Elige su código al entrar";
+    const der = !e.cobra_sueldo ? ""
+      : e.fijo_semanal ? `<b>${fmt(e.fijo_semanal)}</b><small>por semana${e.valor_hora ? ` + ${fmt(e.valor_hora)} la hora` : ""}</small>`
+      : e.valor_hora != null ? `<b>${fmt(e.valor_hora)}</b><small>la hora</small>`
+      : `<span class="falta">Falta el valor hora</span>`;
+    return `<button type="button" class="renglon${e.cobra_sueldo ? "" : " apagado"}" data-id="${e.id}">
+      <span class="que"><span class="nom">${esc(e.nombre)}</span><span class="meta">${meta}</span></span>
+      <span class="der">${der}</span><span class="flecha">${icono("flecha")}</span></button>`;
+  }).join("");
+  cont.querySelectorAll(".renglon").forEach(r => r.onclick = () => panelEmpleada(V_EMPS.find(e => e.id === Number(r.dataset.id))));
 }
 
-const conComision = i => i.es_comision && i.comision_pct;
+function panelEmpleada(e){
+  let cobra = !!e.cobra_sueldo;
+  const p = abrirPanel({ titulo: e.nombre,
+    sub: e.codigo ? `Su código: ${e.codigo}` : !cobra ? "" : e.tiene_pin ? "Su código se ve cuando vuelva a entrar" : "Todavía no eligió su código",
+    cuerpo: `
+      <div class="interruptor"><span><b>Cobra sueldo</b><small>Aparece para pagar y entra a Sueldos</small></span>
+        <button type="button" class="sw" id="eCobra" role="switch" aria-label="Cobra sueldo"></button></div>
+      <div class="campo-p" id="eHoraCampo"><label for="eHora">Valor hora</label>
+        <div class="plata-in"><span>$</span><input id="eHora" inputmode="numeric" placeholder="0" autocomplete="off"></div></div>
+      <div class="campo-p" id="eFijoCampo"><label for="eFijo">Fijo por semana</label>
+        <div class="plata-in"><span>$</span><input id="eFijo" inputmode="numeric" placeholder="0" autocomplete="off"></div>
+        <p class="ayuda">Se suma cada viernes, desde esta semana.</p></div>`,
+    pie: `<span class="separa"></span><button type="button" class="b-out" id="eCancelar">Cancelar</button>
+      <button type="button" class="b-ok" id="eGuardar">Guardar</button>`,
+  });
+  const $p = p.$, hora = $p("#eHora"), fijo = $p("#eFijo");
+  hora.value = e.valor_hora ? e.valor_hora.toLocaleString("es-AR") : "";
+  fijo.value = e.fijo_semanal ? e.fijo_semanal.toLocaleString("es-AR") : "";
+  enPesos(hora); enPesos(fijo);
+  const pintarCobra = () => {
+    $p("#eCobra").classList.toggle("on", cobra);
+    $p("#eCobra").setAttribute("aria-checked", cobra);
+    $p("#eHoraCampo").hidden = $p("#eFijoCampo").hidden = !cobra;
+  };
+  $p("#eCobra").onclick = () => { cobra = !cobra; pintarCobra(); };
+  pintarCobra();
+  $p("#eCancelar").onclick = p.cerrar;
+  const guardar = $p("#eGuardar");
+  guardar.onclick = async () => {
+    const cuerpo = {};
+    if(cobra !== !!e.cobra_sueldo) cuerpo.cobra_sueldo = cobra;
+    if(cobra){
+      const h = aPesos(hora.value), f = aPesos(fijo.value);
+      if(!h && e.valor_hora && !f){ toast("Poné cuánto cobra la hora"); hora.focus(); return; }
+      if(h && h !== e.valor_hora) cuerpo.valor_hora = h;
+      if(f !== (e.fijo_semanal || 0)) cuerpo.fijo_semanal = f;
+    } else if(e.cobra_sueldo && !await confirmar(`${e.nombre} deja de cobrar sueldo.\n\nNo aparece para pagar ni puede entrar a Sueldos, y se le borra el valor hora. Lo ya pagado no cambia.`,
+        { si: "Sacarle el sueldo", peligro: true })) return;
+    if(!Object.keys(cuerpo).length){ p.cerrar(); return; }
+    guardar.disabled = true;
+    if(!await guardarValor(`/api/empleados/${e.id}`, cuerpo)){ guardar.disabled = false; return; }
+    p.cerrar();
+    toast(!cobra ? `${e.nombre} ya no cobra sueldo` : `${e.nombre}: guardado`);
+  };
+  p.panel.querySelectorAll("input").forEach(i => i.addEventListener("keydown", ev => { if(ev.key === "Enter") guardar.click(); }));
+}
 
-/* Solo los que pagan comisión. Lo demás del catálogo se suma con "Agregar a
-   comisiones", y uno al que se le saca la comisión sale de la lista. */
-function pintarTablaComisiones(){
-  const cont = $("#tablaComisiones");
+/* Solo los que pagan comisión. Lo demás del catálogo se suma con "+ Agregar", y
+   uno al que se le saca la comisión sale de la lista. */
+function pintarComisiones(){
   const lista = V_ITEMS.filter(conComision);
-  const q = sinAcentos(FILTRO_C.q);
   const cats = [...new Set(lista.map(i => i.categoria))].sort((a, b) => a.localeCompare(b, "es"));
-  const pcts = [...new Set(lista.map(i => i.comision_pct))].sort((a, b) => b - a);
-  if(FILTRO_C.cat && !cats.includes(FILTRO_C.cat)) FILTRO_C.cat = "";
-  if(FILTRO_C.pct && !pcts.includes(Number(FILTRO_C.pct))) FILTRO_C.pct = "";
-  const vistos = lista.filter(i => (!q || sinAcentos(i.nombre).includes(q))
-      && (!FILTRO_C.cat || i.categoria === FILTRO_C.cat) && (!FILTRO_C.pct || String(i.comision_pct) === FILTRO_C.pct))
-    .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
-  // Lo elegido no depende del filtro: se eligen de una categoría, se pasa a otra
-  // y se siguen sumando. El % se aplica a todos, se vean o no.
-  ELEGIDOS = new Set([...ELEGIDOS].filter(id => lista.some(i => i.id === id)));
-  const elegidos = lista.filter(i => ELEGIDOS.has(i.id));
-  const ocultos = elegidos.length - vistos.filter(i => ELEGIDOS.has(i.id)).length;
-  const chip = (g, v, t) => `<button class="chip${FILTRO_C[g] === v ? " on" : ""}" data-g="${g}" data-v="${esc(v)}">${esc(t)}</button>`;
-  cont.innerHTML = `
-    <div class="com-cab"><input id="buscaServ" class="buscador" placeholder="Buscar servicio…" value="${esc(FILTRO_C.q)}">
-      <button class="b-out" id="agregarCom">+ Agregar a comisiones</button></div>
-    ${lista.length ? `<div class="filtros-c">
-      ${chip("cat", "", "Todas")}${cats.map(c => chip("cat", c, c)).join("")}
-      <span class="sep"></span>
-      ${chip("pct", "", "Todas")}${pcts.map(v => chip("pct", String(v), v + "%")).join("")}
-    </div>` : ""}
-    ${elegidos.length ? `<div class="barra-c"><b>${elegidos.length} ${elegidos.length === 1 ? "elegido" : "elegidos"}${
-      ocultos ? `<span class="det"> · ${ocultos} con otro filtro</span>` : ""}</b>
-      <span>Poner</span><input id="pctVarios" inputmode="numeric" placeholder="%" aria-label="Comisión para los elegidos">
-      <button class="b-out" id="aplicarVarios">Aplicar</button>
-      <button class="b-out" id="sacarVarios">Sin comisión</button>
-      <button class="lapiz" id="soltarVarios" aria-label="Soltar los elegidos">${icono("cruz")}</button></div>` : ""}
-    ${lista.length ? `<div class="tabla-scroll"><table class="tabla-v">
-      <thead><tr><th class="c"><input type="checkbox" id="todosServ" aria-label="Elegir los que se ven"${
-        vistos.length && vistos.every(i => ELEGIDOS.has(i.id)) ? " checked" : ""}></th>
-        <th>Servicio</th><th class="n">Precio</th><th class="n">Comisión</th></tr></thead>
-      <tbody>${vistos.map(i => `<tr${ELEGIDOS.has(i.id) ? ' class="elegido"' : ""}>
-        <td class="c"><input type="checkbox" class="elige" data-id="${i.id}"${ELEGIDOS.has(i.id) ? " checked" : ""} aria-label="Elegir ${esc(i.nombre)}"></td>
-        <td><b>${esc(i.nombre)}</b><span class="det">${esc(i.categoria)}${i.es_producto ? " · producto" : ""}</span></td>
-        <td class="n">${fmt(i.precio)}</td>
-        <td class="n"><span class="valor-ed"><b class="v">${i.comision_pct}%</b><button
-          class="lapiz" data-pct="${i.id}" aria-label="Cambiar la comisión de ${esc(i.nombre)}">${icono("lapiz")}</button></span></td></tr>`).join("")
-        || `<tr><td colspan="4" class="det">Ninguno con ese filtro.</td></tr>`}</tbody></table></div>`
-      : `<div class="vacio"><b>Ningún servicio paga comisión todavía</b>Se suman con "Agregar a comisiones".</div>`}`;
-
-  const busca = $("#buscaServ");
-  busca.oninput = () => { FILTRO_C.q = busca.value; pintarTablaComisiones();
-    const b = $("#buscaServ"); b.focus(); b.setSelectionRange(b.value.length, b.value.length); };
-  $("#agregarCom").onclick = () => cartelAgregarComision();
-  cont.querySelectorAll(".filtros-c .chip").forEach(c => c.onclick = () => { FILTRO_C[c.dataset.g] = c.dataset.v; pintarTablaComisiones(); });
-  cont.querySelectorAll(".elige").forEach(c => c.onchange = () => {
-    c.checked ? ELEGIDOS.add(Number(c.dataset.id)) : ELEGIDOS.delete(Number(c.dataset.id)); pintarTablaComisiones(); });
-  const todos = $("#todosServ");
-  if(todos) todos.onchange = ev => { vistos.forEach(i => ev.target.checked ? ELEGIDOS.add(i.id) : ELEGIDOS.delete(i.id)); pintarTablaComisiones(); };
-  cont.querySelectorAll("[data-pct]").forEach(b => b.onclick = () => {
-    const it = V_ITEMS.find(x => String(x.id) === b.dataset.pct);
-    editarEnLugar(b, it.comision_pct, "%", async v => {
-      if(v > 100) return "La comisión es de 1 a 100%";
-      if(await cambiarComision([it.id], v || null))
-        toast(v ? `${it.nombre}: ${v}%` : `${it.nombre} ya no paga comisión: salió de la lista`);
-    });
+  if(CAT_C !== null && !cats.includes(CAT_C)) CAT_C = null;
+  const buscando = $("#buscaServ").value.trim(), q = sinAcentos(buscando);
+  const rail = $("#railCom");
+  rail.innerHTML = [[null, "Todas", lista.length], ...cats.map(c => [c, c, lista.filter(i => i.categoria === c).length])]
+    .map(([c, t, n]) => `<button type="button" class="cat-pill${!buscando && c === CAT_C ? " on" : ""}">
+      <span class="nom">${esc(t)}</span><span class="cuenta">${n}</span></button>`).join("");
+  rail.querySelectorAll(".cat-pill").forEach((b, i) => b.onclick = () => {
+    CAT_C = i ? cats[i - 1] : null; $("#buscaServ").value = ""; pintarComisiones();
   });
-  const aplicar = $("#aplicarVarios");
-  if(aplicar){
-    aplicar.onclick = async () => {
-      const v = parseInt($("#pctVarios").value, 10);
-      if(!(v > 0 && v <= 100)){ toast("Poné un porcentaje de 1 a 100"); $("#pctVarios").focus(); return; }
-      const ids = elegidos.map(i => i.id);
-      if(await cambiarComision(ids, v)){ ELEGIDOS = new Set(); toast(`${ids.length} servicios al ${v}%`); pintarValores(); }
-    };
-    $("#pctVarios").onkeydown = ev => { if(ev.key === "Enter") aplicar.click(); };
-    $("#sacarVarios").onclick = async () => {
-      const ids = elegidos.map(i => i.id);
-      if(!await confirmar(`${ids.length} servicios dejan de pagar comisión y salen de la lista.\n\nLo que falta pagar se recalcula; lo ya pagado no cambia.`,
-          { si: "Sacarles la comisión", peligro: true })) return;
-      if(await cambiarComision(ids, null)){ ELEGIDOS = new Set(); toast(`${ids.length} servicios sin comisión`); pintarValores(); }
-    };
-    $("#soltarVarios").onclick = () => { ELEGIDOS = new Set(); pintarTablaComisiones(); };
-  }
+
+  const enVista = q ? lista.filter(i => sinAcentos(i.nombre).includes(q)) : lista.filter(i => CAT_C === null || i.categoria === CAT_C);
+  const pcts = [...new Set(enVista.map(i => i.comision_pct))].sort((a, b) => b - a);
+  if(PCT_C !== null && !pcts.includes(PCT_C)) PCT_C = null;
+  const vistos = enVista.filter(i => PCT_C === null || i.comision_pct === PCT_C);
+  ELEGIDOS = new Set([...ELEGIDOS].filter(id => lista.some(i => i.id === id)));
+  const afuera = [...ELEGIDOS].filter(id => !vistos.some(i => i.id === id)).length;
+  const todos = vistos.length && vistos.every(i => ELEGIDOS.has(i.id));
+  const verCat = !!buscando || CAT_C === null;
+
+  const cont = $("#tablaComisiones");
+  cont.classList.toggle("eligiendo", ELIGIENDO_C);
+  cont.innerHTML = `<div class="lista-cab">
+      <h3>${buscando ? `Buscando "${esc(buscando)}"` : CAT_C === null ? "Todas" : `<span class="nom-cat">${esc(CAT_C)}</span>`}</h3>
+      <span class="cuenta">${vistos.length} ${vistos.length === 1 ? "paga" : "pagan"} comisión</span>
+      ${pcts.length > 1 ? `<span class="filtro">${[null, ...pcts].map(v => `<button type="button" data-p="${v ?? ""}"
+          class="${v === PCT_C ? "on" : ""}">${v === null ? "Todos" : v + "%"}</button>`).join("")}</span>` : ""}</div>
+    ${vistos.map(i => {
+      const meta = [verCat ? `<span class="cat">${esc(titulo(i.categoria))}</span>` : "",
+                    i.es_producto ? `<span class="chip-tipo prod">Producto</span>` : ""].join("");
+      return `<button type="button" class="renglon${ELEGIDOS.has(i.id) ? " marcado" : ""}" data-id="${i.id}"${
+          ELIGIENDO_C ? ` aria-pressed="${ELEGIDOS.has(i.id)}"` : ""}>
+        <span class="sel" aria-hidden="true">${icono("guardar")}</span>
+        <span class="que"><span class="nom">${esc(i.nombre)}</span>${meta ? `<span class="meta">${meta}</span>` : ""}</span>
+        <span class="der"><b>${i.comision_pct}%</b><small>${fmt(leQueda(i.precio, i.comision_pct))} de ${fmt(i.precio)}</small></span>
+        <span class="flecha">${icono("flecha")}</span></button>`;
+    }).join("") || `<div class="renglones-vacio">${!lista.length
+        ? `<b>Ningún servicio paga comisión todavía</b>Se suman con "+ Agregar".`
+        : `<b>Ninguno que pague comisión se llama así</b>Si está en el catálogo, sumalo con "+ Agregar".`}</div>`}
+    ${ELIGIENDO_C ? `<div class="barra-varios">
+      <span class="cuantos">${ELEGIDOS.size ? plural(ELEGIDOS.size, "elegido", "elegidos") : "Tildá los que quieras"}${
+        afuera ? ` <small>· ${afuera} con otro filtro</small>` : ""}</span>
+      ${vistos.length ? `<button type="button" class="todos" id="todosCom">${todos ? "Soltar estos" : `Elegir los ${vistos.length}`}</button>` : ""}
+      <button type="button" class="b-out" id="sacarCom"${ELEGIDOS.size ? "" : " disabled"}>Sacar comisión</button>
+      <button type="button" class="b-tinta" id="ponerCom"${ELEGIDOS.size ? "" : " disabled"}>Poner %</button></div>` : ""}`;
+
+  cont.querySelectorAll(".filtro button").forEach(b => b.onclick = () => { PCT_C = b.dataset.p ? Number(b.dataset.p) : null; pintarComisiones(); });
+  cont.querySelectorAll(".renglon").forEach(r => r.onclick = () => {
+    const id = Number(r.dataset.id);
+    if(!ELIGIENDO_C){ panelComision(V_ITEMS.find(i => i.id === id)); return; }
+    ELEGIDOS.has(id) ? ELEGIDOS.delete(id) : ELEGIDOS.add(id);
+    pintarComisiones();
+  });
+  if($("#todosCom")) $("#todosCom").onclick = () => { vistos.forEach(i => todos ? ELEGIDOS.delete(i.id) : ELEGIDOS.add(i.id)); pintarComisiones(); };
+  if($("#ponerCom")) $("#ponerCom").onclick = panelPonerVarios;
+  if($("#sacarCom")) $("#sacarCom").onclick = sacarVarios;
+  $("#variosCom").textContent = ELIGIENDO_C ? "Listo" : "Elegir varios";
+  $("#variosCom").className = ELIGIENDO_C ? "b-tinta" : "b-out";
 }
 
-/* Sumar a comisiones algo del catálogo que hoy no paga, servicio o producto. Si
-   no está, se crea ahí mismo: queda en el catálogo de Facturar como si se
-   hubiera cargado en Admin, y una categoría nueva nace con él. */
-function cartelAgregarComision(){
+function panelComision(it){
+  let pct = it.comision_pct;
+  const p = abrirPanel({ titulo: it.nombre,
+    sub: `${titulo(it.categoria)}${it.es_producto ? " · producto" : ""} · ${fmt(it.precio)} en efectivo`,
+    cuerpo: `<div class="campo-p"><span class="rot">Comisión</span><div class="rapidos" id="cPct"></div></div>
+      <div class="cuenta-viva" id="cCuenta"></div>
+      <p class="ayuda">${AVISO_RECALCULO}</p>`,
+    pie: `<button type="button" class="quieto" id="cSacar">Sacar comisión</button><span class="separa"></span>
+      <button type="button" class="b-out" id="cCancelar">Cancelar</button><button type="button" class="b-ok" id="cGuardar">Guardar</button>`,
+  });
+  const $p = p.$;
+  const cuenta = () => {
+    $p("#cCuenta").innerHTML = pct ? `Por cada uno le quedan <b>${fmt(leQueda(it.precio, pct))}</b>` : "Elegí un porcentaje";
+    $p("#cGuardar").disabled = !pct;
+  };
+  elegirRapido($p("#cPct"), { opciones: PCTS, actual: pct, texto: v => v + "%", otro: "otro %", tope: 100, alCambiar: v => { pct = v; cuenta(); } });
+  cuenta();
+  $p("#cCancelar").onclick = p.cerrar;
+  $p("#cGuardar").onclick = async () => {
+    $p("#cGuardar").disabled = true;
+    if(!await cambiarComision([it.id], pct)){ $p("#cGuardar").disabled = false; return; }
+    p.cerrar(); toast(`${it.nombre}: ${pct}%`); await pintarValores();
+  };
+  $p("#cSacar").onclick = async () => {
+    if(!await confirmar(`${it.nombre} deja de pagar comisión y sale de la lista.\n\n${AVISO_RECALCULO}`, { si: "Sacarle la comisión", peligro: true })) return;
+    if(!await cambiarComision([it.id], null)) return;
+    p.cerrar(); toast(`${it.nombre} ya no paga comisión`); await pintarValores();
+  };
+}
+
+function panelPonerVarios(){
+  const elegidos = V_ITEMS.filter(i => ELEGIDOS.has(i.id));
+  let pct = 0;
+  const p = abrirPanel({ centro: true,
+    titulo: `Comisión para ${plural(elegidos.length, "servicio", "servicios")}`,
+    cuerpo: `<div class="rapidos" id="vPct"></div>
+      <div class="tabla-scroll"><table class="previa"><thead><tr><th>Servicio</th><th>Hoy</th><th>Queda</th><th>Le quedan</th></tr></thead>
+        <tbody id="vFilas"></tbody></table></div>
+      <p class="ayuda">${AVISO_RECALCULO}</p>`,
+    pie: `<span class="separa"></span><button type="button" class="b-out" id="vCancelar">Cancelar</button>
+      <button type="button" class="b-ok" id="vPoner"></button>`,
+  });
+  const $p = p.$;
+  const pintar = () => {
+    $p("#vFilas").innerHTML = elegidos.map(i => `<tr><td>${esc(i.nombre)}</td>
+      <td class="${pct && pct !== i.comision_pct ? "viejo" : ""}">${i.comision_pct}%</td>
+      <td class="nuevo">${pct ? pct + "%" : "—"}</td><td>${pct ? fmt(leQueda(i.precio, pct)) : "—"}</td></tr>`).join("");
+    $p("#vPoner").textContent = pct ? `Poner ${pct}% a ${elegidos.length}` : "Elegí un porcentaje";
+    $p("#vPoner").disabled = !pct;
+  };
+  elegirRapido($p("#vPct"), { opciones: PCTS, actual: 0, texto: v => v + "%", otro: "otro %", tope: 100, alCambiar: v => { pct = v; pintar(); } });
+  pintar();
+  $p("#vCancelar").onclick = p.cerrar;
+  $p("#vPoner").onclick = async () => {
+    $p("#vPoner").disabled = true;
+    if(!await cambiarComision(elegidos.map(i => i.id), pct)){ $p("#vPoner").disabled = false; return; }
+    p.cerrar(); ELEGIDOS = new Set(); ELIGIENDO_C = false;
+    toast(`${plural(elegidos.length, "servicio", "servicios")} al ${pct}%`); await pintarValores();
+  };
+}
+
+async function sacarVarios(){
+  const ids = [...ELEGIDOS];
+  if(!await confirmar(`${plural(ids.length, "servicio deja", "servicios dejan")} de pagar comisión y salen de la lista.\n\n${AVISO_RECALCULO}`,
+      { si: "Sacarles la comisión", peligro: true })) return;
+  if(!await cambiarComision(ids, null)) return;
+  ELEGIDOS = new Set(); ELIGIENDO_C = false;
+  toast(`${plural(ids.length, "servicio", "servicios")} sin comisión`); await pintarValores();
+}
+
+/* Sumar a comisiones algo del catálogo que hoy no paga. Si no está, se crea ahí
+   mismo: queda en el catálogo de Facturar como si se hubiera cargado en Admin. */
+function panelAgregarComision(){
   const fuera = V_ITEMS.filter(i => !conComision(i)).sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
   const cats = [...new Set(V_ITEMS.map(i => i.categoria))].sort((a, b) => a.localeCompare(b, "es"));
-  let elegido = null, creando = false;
-  cartelForm({ titulo: "Agregar a comisiones", clase: "ancho", si: "Agregar",
-    cuerpo: `<div id="agrZona"></div>`,
-    alAbrir: (f, si) => {
-      const zona = f.querySelector("#agrZona");
-      const dibujar = () => {
-        if(creando){
-          zona.innerHTML = `<div class="campo"><label for="nNom">Nombre</label><input id="nNom" maxlength="60" value="${esc(creando.nombre)}"></div>
-            <div class="dos-campos">
-              <div class="campo"><label for="nPrecio">Precio en efectivo</label><input id="nPrecio" inputmode="numeric" placeholder="$0"></div>
-              <div class="campo"><label for="nCat">Categoría</label><input id="nCat" maxlength="60" placeholder="existente o nueva"></div>
-              <div class="campo"><label for="nDur">Duración (min)</label><input id="nDur" type="number" min="0" max="720" step="5" inputmode="numeric" placeholder="Ej: 45"></div>
-              <div class="campo"><label for="nPct">Comisión</label><input id="nPct" inputmode="numeric" placeholder="%"></div>
-            </div>
-            <label class="marca-prod"><input type="checkbox" id="nProd"> Es producto (descuenta stock al venderlo)</label>
-            <p class="ver-mas"><button type="button" class="b-out btn-chico" id="nVolver">Volver a la lista</button></p>`;
-          sugerirEn(zona.querySelector("#nCat"), () => cats);
-          const precio = zona.querySelector("#nPrecio");
-          precio.oninput = () => { const n = pesos(precio.value); precio.value = n ? fmt(n) : ""; };
-          zona.querySelector("#nVolver").onclick = () => { creando = false; dibujar(); };
-          si.disabled = false; si.textContent = "Crear y agregar";
-          setTimeout(() => zona.querySelector("#nPrecio").focus(), 30);
-          return;
-        }
-        if(elegido){
-          zona.innerHTML = `<div class="prod-elegido"><span><b>${esc(elegido.nombre)}</b><span class="tenue"> · ${esc(elegido.categoria)} · ${fmt(elegido.precio)}</span></span>
-              <button type="button" id="aOtro">Cambiar</button></div>
-            <div class="campo"><label for="aPct">Comisión</label><input id="aPct" inputmode="numeric" placeholder="%"></div>`;
-          zona.querySelector("#aOtro").onclick = () => { elegido = null; dibujar(); };
-          const pct = zona.querySelector("#aPct");
-          pct.onkeydown = ev => { if(ev.key === "Enter") si.click(); };
-          si.disabled = false; si.textContent = "Agregar";
-          setTimeout(() => pct.focus(), 30);
-          return;
-        }
-        zona.innerHTML = `<input id="aBusca" placeholder="Buscar en el catálogo">
-          <div class="prod-lista" id="aLista"></div>
-          <button type="button" class="prod crear" id="aCrear"></button>`;
-        const busca = zona.querySelector("#aBusca"), cajaLista = zona.querySelector("#aLista");
-        const filtrar = () => {
-          const t = busca.value.trim(), q = sinAcentos(t);
-          const hay = fuera.filter(i => !q || sinAcentos(i.nombre).includes(q) || sinAcentos(i.categoria).includes(q)).slice(0, 60);
-          cajaLista.innerHTML = hay.map(i => `<button type="button" class="prod" data-id="${i.id}">
-              <span><b>${esc(i.nombre)}</b><span class="det"> · ${esc(i.categoria)}${i.es_producto ? " · producto" : ""}</span></span>
-              <span class="plata">${fmt(i.precio)}</span></button>`).join("")
-            || `<div class="vacio-chico">No está en el catálogo.</div>`;
-          zona.querySelector("#aCrear").innerHTML = `<span><b>+ Crear ${t ? `"${esc(t)}"` : "uno nuevo"} en el catálogo</b></span><span></span>`;
-          cajaLista.querySelectorAll(".prod[data-id]").forEach(b => b.onclick = () => {
-            elegido = fuera.find(i => String(i.id) === b.dataset.id); dibujar();
-          });
-          zona.querySelector("#aCrear").onclick = () => { creando = { nombre: t }; dibujar(); };
-        };
-        busca.oninput = filtrar;
-        filtrar();
-        si.disabled = true; si.textContent = "Elegí uno";
-        setTimeout(() => busca.focus(), 30);
+  let elegido = null, creando = null, pct = 0, texto = "", tipo = "serv";
+  const p = abrirPanel({ titulo: "Agregar a comisiones", cuerpo: "",
+    pie: `<span class="separa"></span><button type="button" class="b-out" id="aCancelar">Cancelar</button>
+      <button type="button" class="b-ok" id="aAgregar">Agregar</button>`,
+  });
+  const $p = p.$, zona = p.panel.querySelector(".panel-cuerpo"), ok = $p("#aAgregar");
+  $p("#aCancelar").onclick = p.cerrar;
+  const campoPct = `<div class="campo-p"><span class="rot">Comisión</span><div class="rapidos" id="aPct"></div></div><div class="cuenta-viva" id="aCuenta"></div>`;
+  const engancharPct = precio => {
+    const cuenta = () => {
+      const pr = precio();
+      $p("#aCuenta").innerHTML = !pct ? "Elegí un porcentaje" : pr ? `Por cada uno le quedan <b>${fmt(leQueda(pr, pct))}</b>` : "Poné el precio para ver cuánto le queda";
+      ok.disabled = !pct;
+    };
+    elegirRapido($p("#aPct"), { opciones: PCTS, actual: pct, texto: v => v + "%", otro: "otro %", tope: 100, alCambiar: v => { pct = v; cuenta(); } });
+    cuenta();
+    return cuenta;
+  };
+  const dibujar = () => {
+    if(creando !== null){
+      zona.innerHTML = `
+        <div class="campo-p"><label for="nNom">Nombre</label><input id="nNom" maxlength="60" autocomplete="off"></div>
+        <div class="campo-p"><label for="nPrecio">Precio en efectivo</label>
+          <div class="plata-in"><span>$</span><input id="nPrecio" inputmode="numeric" placeholder="0" autocomplete="off"></div></div>
+        <div class="campo-p"><label for="nCat">Categoría</label>
+          <select id="nCat">${cats.map(c => `<option>${esc(c)}</option>`).join("")}<option value="__nueva">+ Nueva categoría…</option></select>
+          <input id="nCatNueva" maxlength="60" placeholder="Nombre de la categoría nueva" autocomplete="off" hidden></div>
+        <div class="segmento" id="nTipo"><button type="button" data-t="serv">Servicio</button><button type="button" data-t="prod">Producto</button></div>
+        ${campoPct}
+        <button type="button" class="b-out" id="nVolver" style="align-self:flex-start">Volver a la lista</button>`;
+      $p("#nNom").value = creando;
+      const cuenta = engancharPct(() => aPesos($p("#nPrecio").value));
+      enPesos($p("#nPrecio"), cuenta);
+      const sel = $p("#nCat");
+      if(!cats.length) sel.value = "__nueva";
+      const pintarCat = () => { $p("#nCatNueva").hidden = sel.value !== "__nueva"; };
+      sel.onchange = () => { pintarCat(); if(sel.value === "__nueva") $p("#nCatNueva").focus(); };
+      pintarCat();
+      const pintarTipo = () => {
+        $p("#nTipo").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.t === tipo));
       };
-      dibujar();
-    },
-    alSi: async f => {
-      const pct = parseInt((f.querySelector(creando ? "#nPct" : "#aPct") || {}).value, 10);
-      if(!(pct > 0 && pct <= 100)){ toast("Poné una comisión de 1 a 100%"); return false; }
-      if(elegido && !creando){
-        if(!await cambiarComision([elegido.id], pct)) return false;
-        toast(`${elegido.nombre}: ${pct}%`);
-      } else {
-        const nombre = f.querySelector("#nNom").value.trim(), categoria = f.querySelector("#nCat").value.trim();
-        const precio = pesos(f.querySelector("#nPrecio").value);
-        if(!nombre || !categoria || !precio){ toast("Faltan el nombre, el precio o la categoría"); return false; }
-        const r = await authFetch("/api/items", {method: "POST", headers: {"Content-Type": "application/json"},
-          body: JSON.stringify({nombre, categoria, precio, es_producto: f.querySelector("#nProd").checked,
-                                es_comision: true, comision_pct: pct,
-                                duracion_min: parseInt(f.querySelector("#nDur").value, 10) || 0})});
-        if(!r.ok){ toast((await r.json().catch(() => ({}))).detail || "No se pudo crear"); return false; }
-        toast(`${nombre} creado en ${categoria}, al ${pct}%`);
-      }
-      await pintarValores();
-    }});
+      $p("#nTipo").querySelectorAll("button").forEach(b => b.onclick = () => { tipo = b.dataset.t; pintarTipo(); });
+      pintarTipo();
+      $p("#nVolver").onclick = () => { creando = null; dibujar(); };
+      ok.textContent = "Crear y agregar";
+      setTimeout(() => $p(creando ? "#nPrecio" : "#nNom").focus(), 0);
+      return;
+    }
+    if(elegido){
+      zona.innerHTML = `<div class="elegido-p"><span><b>${esc(elegido.nombre)}</b>
+          <small>${esc(titulo(elegido.categoria))}${elegido.es_producto ? " · producto" : ""} · ${fmt(elegido.precio)}</small></span>
+        <button type="button" id="aOtro">Cambiar</button></div>${campoPct}`;
+      engancharPct(() => elegido.precio);
+      $p("#aOtro").onclick = () => { elegido = null; pct = 0; dibujar(); };
+      ok.textContent = "Agregar";
+      return;
+    }
+    zona.innerHTML = `<label class="buscar-ico" style="max-width:none">${icono("buscar")}
+        <input id="aBusca" placeholder="Buscar en el catálogo" aria-label="Buscar en el catálogo" autocomplete="off"></label>
+      <div class="busca-lista" id="aLista"></div>`;
+    const busca = $p("#aBusca");
+    busca.value = texto;
+    const filtrar = () => {
+      texto = busca.value.trim();
+      const qq = sinAcentos(texto);
+      const hay = fuera.filter(i => !qq || sinAcentos(i.nombre).includes(qq) || sinAcentos(i.categoria).includes(qq)).slice(0, 60);
+      $p("#aLista").innerHTML = hay.map(i => `<button type="button" data-id="${i.id}"><span><b>${esc(i.nombre)}</b>
+          <small>${esc(titulo(i.categoria))}${i.es_producto ? " · producto" : ""}</small></span><span>${fmt(i.precio)}</span></button>`).join("")
+        + `<button type="button" class="crear" id="aCrear">+ Crear ${texto ? `"${esc(texto)}"` : "uno nuevo"} en el catálogo</button>`;
+      $p("#aLista").querySelectorAll("[data-id]").forEach(b => b.onclick = () => { elegido = fuera.find(i => i.id === Number(b.dataset.id)); dibujar(); });
+      $p("#aCrear").onclick = () => { creando = texto; dibujar(); };
+    };
+    busca.oninput = filtrar;
+    filtrar();
+    ok.textContent = "Elegí uno"; ok.disabled = true;
+    setTimeout(() => busca.focus(), 0);
+  };
+  dibujar();
+
+  ok.onclick = async () => {
+    if(creando === null){
+      ok.disabled = true;
+      if(!await cambiarComision([elegido.id], pct)){ ok.disabled = false; return; }
+      p.cerrar(); toast(`${elegido.nombre}: ${pct}%`); CAT_C = null; await pintarValores(); return;
+    }
+    const nombre = $p("#nNom").value.trim(), precio = aPesos($p("#nPrecio").value);
+    const categoria = $p("#nCat").value === "__nueva" ? $p("#nCatNueva").value.trim() : $p("#nCat").value;
+    if(!nombre){ toast("Falta el nombre"); $p("#nNom").focus(); return; }
+    if(!precio){ toast("Falta el precio"); $p("#nPrecio").focus(); return; }
+    if(!categoria){ toast("Falta el nombre de la categoría"); $p("#nCatNueva").focus(); return; }
+    ok.disabled = true;
+    const r = await authFetch("/api/items", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({nombre, categoria, precio, es_producto: tipo === "prod", es_comision: true, comision_pct: pct})}).catch(() => null);
+    if(!r || !r.ok){ ok.disabled = false; toast((r && (await r.json().catch(() => ({}))).detail) || "No se pudo crear"); return; }
+    p.cerrar(); toast(`${nombre} creado en ${categoria}, al ${pct}%`); CAT_C = categoria; await pintarValores();
+  };
 }
 
-/* El casillero se abre en el lugar del valor, con Guardar y la cruz. `guardar`
-   devuelve un texto si el valor no sirve, y el casillero queda abierto. */
-function editarEnLugar(boton, actual, unidad, guardar){
-  const caja = boton.closest(".valor-ed");
-  caja.innerHTML = `<input inputmode="numeric" value="${actual ?? ""}" placeholder="${unidad}">
-    <button class="b-ok btn-mini ok">Guardar</button>
-    <button class="lapiz no" aria-label="Cancelar">${icono("cruz")}</button>`;
-  const inp = caja.querySelector("input");
-  const ok = async () => {
-    const t = inp.value.replace(/\D/g, "");
-    const error = await guardar(t ? parseInt(t, 10) : 0);
-    if(error){ toast(error); inp.focus(); return; }
-    pintarValores();
-  };
-  caja.querySelector(".ok").onclick = ok;
-  caja.querySelector(".no").onclick = () => pintarValores();
-  inp.onkeydown = ev => { if(ev.key === "Enter") ok(); if(ev.key === "Escape") pintarValores(); };
-  inp.focus(); inp.select();
-}
+$("#buscaServ").oninput = pintarComisiones;
+$("#variosCom").onclick = () => { ELIGIENDO_C = !ELIGIENDO_C; ELEGIDOS.clear(); pintarComisiones(); };
+$("#agregarCom").onclick = panelAgregarComision;
+$("#hojaValores .buscar-ico").insertAdjacentHTML("afterbegin", icono("buscar"));
 
 async function guardarValor(url, cuerpo){
   const r = await authFetch(url, {method:"PUT", headers:{"Content-Type":"application/json"}, body: JSON.stringify(cuerpo)});

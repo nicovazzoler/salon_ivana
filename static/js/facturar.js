@@ -455,9 +455,6 @@ function agregarItem(){
   renderTicket();
 }
 
-// Precio transferencia = efectivo x 1,1111 redondeado hacia arriba a múltiplo de 100.
-// (Mismo criterio que el backend en config_extra.calcular_transfer.)
-const calcularTransfer = precioEfvo => Math.ceil((precioEfvo||0) * 1.1111 / 100) * 100;
 // El mismo TOPE_PRECIO del backend: más que eso es una tecla que se quedó apretada.
 const TOPE_PRECIO = 10000000;
 const PRECIO_IRREAL = "Ese precio no parece real: es más de $10.000.000";
