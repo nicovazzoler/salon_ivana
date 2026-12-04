@@ -21,7 +21,6 @@ let CAT;                       // la categoría que se mira; null es "Todas", un
 let ITEMS_ALL = [];
 let ELIGIENDO = false;
 const ELEGIDOS = new Set();    // por id: sobrevive a cambiar de categoría
-const DURACIONES = [30, 45, 60, 75, 90, 120];
 const TIPOS = [["serv", "Servicio"], ["prod", "Producto"], ["depi", "Depilación"]];
 const AYUDA_TIPO = {prod: "Descuenta stock cada vez que se vende.",
                     depi: "Se cobra en Depilación y entra en el reparto de la sesión, sin comisión."};
@@ -100,7 +99,6 @@ function pintarCatalogo(){
 function renglonItem(it, verCat){
   const tipo = tipoDe(it);
   const meta = [verCat ? `<span class="cat">${esc(titulo(it.categoria))}</span>` : "",
-    it.duracion_min ? `<span>${duracionTexto(it.duracion_min)}</span>` : "",
     tipo !== "serv" ? `<span class="chip-tipo ${tipo}">${tipo === "prod" ? "Producto" : "Depilación"}</span>` : ""].join("");
   return `<button type="button" class="renglon${ELEGIDOS.has(it.id) ? " marcado" : ""}" data-id="${it.id}"${
       ELIGIENDO ? ` aria-pressed="${ELEGIDOS.has(it.id)}"` : ""}>
@@ -115,7 +113,7 @@ function renglonItem(it, verCat){
 function panelItem(it){
   const nuevo = !it;
   const cats = categorias();
-  let tipo = it ? tipoDe(it) : "serv", dur = it?.duracion_min || 0;
+  let tipo = it ? tipoDe(it) : "serv";
   const catIni = it ? it.categoria : (CAT ?? cats[0] ?? "");
   const p = abrirPanel({
     titulo: nuevo ? "Ítem nuevo" : "Editar",
@@ -130,8 +128,7 @@ function panelItem(it){
         <p class="ayuda" id="fTipoAyuda"></p></div>
       <div class="campo-p"><label for="fCat">Categoría</label>
         <select id="fCat">${cats.map(c => `<option>${esc(c)}</option>`).join("")}<option value="__nueva">+ Nueva categoría…</option></select>
-        <input id="fCatNueva" maxlength="60" placeholder="Nombre de la categoría nueva" autocomplete="off" hidden></div>
-      <div class="campo-p" id="fDurCampo"><span class="rot">Cuánto dura</span><div class="rapidos" id="fDur"></div></div>`,
+        <input id="fCatNueva" maxlength="60" placeholder="Nombre de la categoría nueva" autocomplete="off" hidden></div>`,
     pie: `${nuevo ? "" : `<button type="button" class="quieto" id="fBorrar">Eliminar</button>`}<span class="separa"></span>
       <button type="button" class="b-out" id="fCancelar">Cancelar</button>
       <button type="button" class="b-ok" id="fGuardar">${nuevo ? "Agregar" : "Guardar"}</button>`,
@@ -147,7 +144,6 @@ function panelItem(it){
     $p("#fTipo").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.t === tipo));
     $p("#fTipoAyuda").textContent = AYUDA_TIPO[tipo] || "";
     $p("#fTipoAyuda").hidden = !AYUDA_TIPO[tipo];
-    $p("#fDurCampo").hidden = tipo === "prod";
   };
   $p("#fTipo").querySelectorAll("button").forEach(b => b.onclick = () => { tipo = b.dataset.t; pintarTipo(); });
   pintarTipo();
@@ -158,9 +154,6 @@ function panelItem(it){
   pintarCat();
   sel.onchange = () => { pintarCat(); if(!catNueva.hidden) catNueva.focus(); };
 
-  elegirRapido($p("#fDur"), { opciones: DURACIONES, actual: dur, texto: duracionTexto, otro: "otra (min)", tope: 720,
-                              alCambiar: v => { dur = v; } });
-
   $p("#fCancelar").onclick = p.cerrar;
   const guardar = $p("#fGuardar");
   guardar.onclick = async () => {
@@ -170,7 +163,6 @@ function panelItem(it){
     if(!(precio > 0)){ toast("Falta el precio"); $p("#fPrecio").focus(); return; }
     if(!categoria){ toast("Falta el nombre de la categoría"); catNueva.focus(); return; }
     const cuerpo = {nombre, precio, categoria, es_producto: tipo === "prod", es_depilacion: tipo === "depi"};
-    if(tipo !== "prod") cuerpo.duracion_min = dur || 0;
     guardar.disabled = true;
     const r = await authFetch(nuevo ? "/api/items" : `/api/items/${it.id}`, {method: nuevo ? "POST" : "PUT",
       headers: {"Content-Type": "application/json"}, body: JSON.stringify(cuerpo)}).catch(() => null);

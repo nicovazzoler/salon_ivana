@@ -104,27 +104,62 @@ def test_hasta_cuatro_tandas(db, api):
     assert d["minutos"] == 120 + 90 + 120 + 105 and len(d["tandas"]) == 4
 
 
-def test_el_trabajo_toma_la_duracion_del_catalogo(db, api):
+def test_la_duracion_la_carga_ella_y_el_catalogo_no_la_mueve(db, api):
     e, f = carla(db), dia_abierto()
     it = models.Item(categoria="Color", nombre="Color raíz", precio=28000, precio_transfer=31200,
                      activo=True, es_comision=True, comision_pct=40, duracion_min=90)
     db.add(it); db.commit()
+    sin = api.post("/api/sueldos/trabajo-suelto", json={"empleado_id": e.id, "item_id": it.id,
+                                                        "fecha": f, "cantidad": 2})
+    assert sin.status_code == 400
     r = api.post("/api/sueldos/trabajo-suelto", json={"empleado_id": e.id, "item_id": it.id,
-                                                      "fecha": f, "cantidad": 2})
+                                                      "fecha": f, "cantidad": 2, "minutos": 150})
     assert r.status_code == 200, r.text
-    t = el_dia(api, e, f)["trabajos"][0]
-    assert (t["minutos"], t["minutos_propios"], t["duracion_catalogo"]) == (180, False, 180)
-
-    # Cambiar el catálogo mueve lo pendiente; lo que se cerró queda con su número.
     api.put(f"/api/items/{it.id}", json={"duracion_min": 60})
-    assert el_dia(api, e, f)["trabajos"][0]["minutos"] == 120
+    t = el_dia(api, e, f)["trabajos"][0]
+    assert (t["minutos"], t["minutos_propios"], t["duracion_catalogo"]) == (150, True, 0)
+
+
+def trabajo_sin_duracion(db, e, it, f):
+    db.add(models.TrabajoComision(empleado_id=e.id, item_id=it.id, nombre=it.nombre,
+                                  cantidad=2, fecha=f, minutos=0))
+    db.commit()
+
+
+def marcar_a_mano_desde(db, fecha):
+    db.add(models.Config(clave=main.MARCA_DURACION_A_MANO, valor=fecha)); db.commit()
+
+
+def test_sin_duracion_frena_el_pago(db, api):
+    e, f = carla(db), dia_abierto()
+    it = models.Item(categoria="Color", nombre="Color raíz", precio=28000, precio_transfer=31200,
+                     activo=True, es_comision=True, comision_pct=40, duracion_min=90)
+    db.add(it); db.commit()
+    marcar_a_mano_desde(db, f)
+    trabajo_sin_duracion(db, e, it, f)
+    api.put("/api/sueldos/horas", json={"empleado_id": e.id, "fecha": f,
+                                         "tandas": [{"desde": "10:00", "hasta": "18:00"}]})
+    r = api.post("/api/sueldos/pagar", json={"hasta": f, "pagos": [{"empleado_id": e.id}]})
+    assert r.status_code == 400 and "sin duración" in r.json()["detail"]
+
+
+def test_lo_de_antes_del_cambio_sigue_con_el_catalogo(db, api):
+    e, f = carla(db), dia_abierto()
+    it = models.Item(categoria="Color", nombre="Color raíz", precio=28000, precio_transfer=31200,
+                     activo=True, es_comision=True, comision_pct=40, duracion_min=90)
+    db.add(it); db.commit()
+    marcar_a_mano_desde(db, (main.hoy_argentina() + timedelta(days=1)).isoformat())
+    trabajo_sin_duracion(db, e, it, f)
+    t = el_dia(api, e, f)["trabajos"][0]
+    assert (t["minutos"], t["minutos_propios"]) == (180, False)
+    # Lo que se cierra queda con su número aunque después cambie el catálogo.
     api.put("/api/sueldos/horas", json={"empleado_id": e.id, "fecha": f,
                                          "tandas": [{"desde": "10:00", "hasta": "18:00"}]})
     r = api.post("/api/sueldos/pagar", json={"hasta": f, "pagos": [{"empleado_id": e.id}]})
     assert r.status_code == 200, r.text
     api.put(f"/api/items/{it.id}", json={"duracion_min": 30})
     db.expire_all()
-    assert db.query(models.TrabajoComision).one().minutos == 120
+    assert db.query(models.TrabajoComision).one().minutos == 180
 
 
 def test_sin_duracion_en_ningun_lado_no_se_carga(db, api):
@@ -164,7 +199,8 @@ def test_un_trabajo_con_la_pelu_cerrada_no_frena_el_pago(db, api):
     it = models.Item(categoria="Color", nombre="Color raíz", precio=28000, precio_transfer=31200,
                      activo=True, es_comision=True, comision_pct=40, duracion_min=90)
     db.add(it); db.commit()
-    api.post("/api/sueldos/trabajo-suelto", json={"empleado_id": e.id, "item_id": it.id, "fecha": f})
+    api.post("/api/sueldos/trabajo-suelto", json={"empleado_id": e.id, "item_id": it.id, "fecha": f,
+                                                   "minutos": 90})
     r = api.post("/api/sueldos/pagar", json={"hasta": f, "pagos": [{"empleado_id": e.id}]})
     assert r.status_code == 200, r.text
     assert r.json()["total"] == 11200          # la comisión sola, sin horas
@@ -189,6 +225,7 @@ def test_con_trabajos_ese_dia_no_se_marca_falta(db, api):
     it = models.Item(categoria="Color", nombre="Color raíz", precio=28000, precio_transfer=31200,
                      activo=True, es_comision=True, comision_pct=40, duracion_min=90)
     db.add(it); db.commit()
-    api.post("/api/sueldos/trabajo-suelto", json={"empleado_id": e.id, "item_id": it.id, "fecha": f})
+    api.post("/api/sueldos/trabajo-suelto", json={"empleado_id": e.id, "item_id": it.id, "fecha": f,
+                                                   "minutos": 90})
     r = api.put("/api/sueldos/horas", json={"empleado_id": e.id, "fecha": f, "falta": True})
     assert r.status_code == 400 and "trabajos" in r.json()["detail"]

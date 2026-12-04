@@ -1,5 +1,5 @@
 /* Sueldos. La empleada entra con su código y ve lo que le toca: carga su horario
-   de cada día, corrige la duración de un trabajo que no fue la del catálogo y
+   de cada día, cuánto duró cada trabajo y
    pide un adelanto o se lleva un producto. La dueña paga lo trabajado hasta un
    día, a varias juntas. La cuenta la hace siempre el servidor. */
 requireLogin(); pintarNav(); ajustarPorRol();
@@ -666,7 +666,7 @@ function cartelDuracion(emp, t){
   const actual = t.minutos || 0;
   cartelForm({
     titulo: `¿Cuánto duró ${t.nombre}?`,
-    texto: t.duracion_catalogo ? `En el catálogo dice ${hhmm(t.duracion_catalogo)}.` : "Este servicio no tiene duración en el catálogo.",
+    texto: t.duracion_catalogo ? `En el catálogo decía ${hhmm(t.duracion_catalogo)}.` : "",
     cuerpo: `<div class="dos-campos">
       <div><label for="durH">Horas</label><input id="durH" type="number" inputmode="numeric" min="0" max="12" value="${Math.floor(actual/60) || ""}"></div>
       <div><label for="durM">Minutos</label><input id="durM" type="number" inputmode="numeric" min="0" max="59" step="5" value="${actual % 60 || ""}"></div></div>`,
@@ -679,7 +679,7 @@ function cartelDuracion(emp, t){
       return await guardarDuracion(emp, t, m);
     }});
 }
-// Cero vuelve a la duración del catálogo.
+// Cero la deja sin cargar, o con la del catálogo si el trabajo es de antes de cargarla a mano.
 const guardarDuracion = (emp, t, minutos) => mandar("/api/sueldos/trabajo-minutos", "PUT", t.suelto
   ? {empleado_id: emp, trabajo_id: t.id, minutos}
   : {empleado_id: emp, linea_id: t.linea_id, minutos});
@@ -908,26 +908,16 @@ function abrirFormTrabajo(boton){
     <button class="b-ok fOk">Agregar</button>
     <button class="b-out fNo">Cancelar</button>`;
   boton.after(caja);
-  // La duración viene del catálogo: se toca solo si no fue la de siempre.
   const sel = caja.querySelector(".fItem");
-  const ponerDuracion = () => {
-    const it = ITEMS.find(i => String(i.id) === sel.value), m = (it && it.duracion_min) || 0;
-    caja.querySelector(".fHoras").value = m >= 60 ? Math.floor(m/60) : "";
-    caja.querySelector(".fMin").value = m % 60 || "";
-  };
-  sel.onchange = ponerDuracion; ponerDuracion();
   caja.querySelector(".fNo").onclick = () => caja.remove();
   caja.querySelector(".fOk").onclick = async () => {
     const minutos = (parseInt(caja.querySelector(".fHoras").value,10)||0)*60
                   + (parseInt(caja.querySelector(".fMin").value,10)||0);
     if(minutos <= 0){ toast("Poné cuánto duró el trabajo"); return; }
-    // La del catálogo va en cero: así el servidor la multiplica por la cantidad
-    // y la sigue si después se corrige el catálogo.
-    const it = ITEMS.find(i => String(i.id) === sel.value);
     await mandar("/api/sueldos/trabajo-suelto", "POST", {
       empleado_id: emp, item_id: Number(sel.value),
       cantidad: Math.max(1, parseInt(caja.querySelector(".fCant").value,10)||1),
-      fecha, minutos: it && it.duracion_min === minutos ? 0 : minutos});
+      fecha, minutos});
   };
   sel.focus();
 }
@@ -1318,7 +1308,7 @@ async function sacarVarios(){
 function panelAgregarComision(){
   const fuera = V_ITEMS.filter(i => !conComision(i)).sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
   const cats = [...new Set(V_ITEMS.map(i => i.categoria))].sort((a, b) => a.localeCompare(b, "es"));
-  let elegido = null, creando = null, pct = 0, texto = "", tipo = "serv", dur = 0;
+  let elegido = null, creando = null, pct = 0, texto = "", tipo = "serv";
   const p = abrirPanel({ titulo: "Agregar a comisiones", cuerpo: "",
     pie: `<span class="separa"></span><button type="button" class="b-out" id="aCancelar">Cancelar</button>
       <button type="button" class="b-ok" id="aAgregar">Agregar</button>`,
@@ -1346,7 +1336,6 @@ function panelAgregarComision(){
           <select id="nCat">${cats.map(c => `<option>${esc(c)}</option>`).join("")}<option value="__nueva">+ Nueva categoría…</option></select>
           <input id="nCatNueva" maxlength="60" placeholder="Nombre de la categoría nueva" autocomplete="off" hidden></div>
         <div class="segmento" id="nTipo"><button type="button" data-t="serv">Servicio</button><button type="button" data-t="prod">Producto</button></div>
-        <div class="campo-p" id="nDurCampo"><span class="rot">Cuánto dura</span><div class="rapidos" id="nDur"></div></div>
         ${campoPct}
         <button type="button" class="b-out" id="nVolver" style="align-self:flex-start">Volver a la lista</button>`;
       $p("#nNom").value = creando;
@@ -1359,12 +1348,9 @@ function panelAgregarComision(){
       pintarCat();
       const pintarTipo = () => {
         $p("#nTipo").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.t === tipo));
-        $p("#nDurCampo").hidden = tipo === "prod";
       };
       $p("#nTipo").querySelectorAll("button").forEach(b => b.onclick = () => { tipo = b.dataset.t; pintarTipo(); });
       pintarTipo();
-      elegirRapido($p("#nDur"), { opciones: [30, 45, 60, 75, 90, 120], actual: dur, texto: duracionTexto, otro: "otra (min)", tope: 720,
-                                  alCambiar: v => { dur = v; } });
       $p("#nVolver").onclick = () => { creando = null; dibujar(); };
       ok.textContent = "Crear y agregar";
       setTimeout(() => $p(creando ? "#nPrecio" : "#nNom").focus(), 0);
@@ -1414,8 +1400,7 @@ function panelAgregarComision(){
     if(!categoria){ toast("Falta el nombre de la categoría"); $p("#nCatNueva").focus(); return; }
     ok.disabled = true;
     const r = await authFetch("/api/items", {method: "POST", headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({nombre, categoria, precio, es_producto: tipo === "prod", es_comision: true, comision_pct: pct,
-                            duracion_min: tipo === "prod" ? 0 : dur || 0})}).catch(() => null);
+      body: JSON.stringify({nombre, categoria, precio, es_producto: tipo === "prod", es_comision: true, comision_pct: pct})}).catch(() => null);
     if(!r || !r.ok){ ok.disabled = false; toast((r && (await r.json().catch(() => ({}))).detail) || "No se pudo crear"); return; }
     p.cerrar(); toast(`${nombre} creado en ${categoria}, al ${pct}%`); CAT_C = categoria; await pintarValores();
   };

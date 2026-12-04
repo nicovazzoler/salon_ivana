@@ -469,8 +469,8 @@ def sueldos(api, rnd, empleadas, catalogo, hoy):
     cierra lo que ya pasó.
 
     En ese orden y por la API, como pasa en el local: el trabajo aparece en su
-    pantalla cuando se factura, la duración sale del catálogo y ella corrige la
-    que no fue así, y el cierre es de la dueña.
+    pantalla cuando se factura, ella carga cuánto duró cada uno, y el cierre es
+    de la dueña.
     """
     cerradas = 0
     for emp in empleadas:
@@ -479,8 +479,6 @@ def sueldos(api, rnd, empleadas, catalogo, hoy):
         for dia in resumen["dias"]:
             for t in dia["trabajos"]:
                 item = catalogo.get(t["nombre"]) or {}
-                if item.get("duracion_min") and rnd.random() < 0.8:
-                    continue
                 minimo, maximo = DURACION.get(item.get("categoria"), (30, 60))
                 api.put("/api/sueldos/trabajo-minutos",
                         {"empleado_id": emp["id"], "minutos": rnd.randrange(minimo, maximo + 1, 5),

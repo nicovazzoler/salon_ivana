@@ -63,7 +63,7 @@ def carla(db):
 def servicio(db, **mas):
     it = models.Item(categoria="Color", nombre=mas.pop("nombre", "Color raíz"), precio=20000,
                      precio_transfer=22300, activo=True, es_comision=True, comision_pct=40,
-                     **{"duracion_min": 60, **mas})
+                     **mas)
     db.add(it); db.commit()
     return it
 
@@ -76,7 +76,7 @@ def horas(api, emp, fecha, desde, hasta):
 
 def trabajo(api, emp, item, fecha, **mas):
     r = api.post("/api/sueldos/trabajo-suelto", json={"empleado_id": emp.id, "item_id": item.id,
-                                                      "fecha": fecha, **mas})
+                                                      "fecha": fecha, "minutos": 60, **mas})
     assert r.status_code == 200, r.text
 
 
@@ -109,9 +109,9 @@ def test_se_paga_hasta_el_dia_y_lo_de_despues_queda(db, api):
 
 def test_las_horas_de_los_trabajos_se_restan_del_mismo_dia(db, api):
     e = carla(db)
-    largo = servicio(db, nombre="Alisado", duracion_min=180)
+    largo = servicio(db, nombre="Alisado")
     ayer, hoy = dias_abiertos()
-    horas(api, e, ayer, "10:00", "11:00"); trabajo(api, e, largo, ayer)
+    horas(api, e, ayer, "10:00", "11:00"); trabajo(api, e, largo, ayer, minutos=180)
     horas(api, e, hoy, "10:00", "14:00")
     # Ayer el trabajo duró más que el día: cero horas, no menos. Hoy, 4 horas enteras.
     assert pendiente(api, e)["minutos_pagados"] == 240

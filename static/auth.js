@@ -251,8 +251,6 @@ function aPesos(texto, conSigno = false){
 // Precio transferencia = efectivo × 1,1111 para arriba a múltiplo de 100, como calcular_transfer() del backend
 const calcularTransfer = precioEfvo => Math.ceil((precioEfvo||0) * 1.1111 / 100) * 100;
 
-const duracionTexto = m => m < 60 ? `${m} min` : `${Math.floor(m/60)} h${m % 60 ? " " + String(m % 60).padStart(2, "0") : ""}`;
-
 // Un casillero de plata que se va escribiendo con los puntos de miles
 function enPesos(input, alCambiar){
   input.addEventListener("input", () => {

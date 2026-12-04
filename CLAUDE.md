@@ -445,7 +445,7 @@ es solo de la dueña. Un servicio sin número no paga comisión (`pct_de()`), y 
 empleada sin valor hora no cobra horas: no se le inventa uno, y cerrar con horas
 para pagar y sin valor hora se frena. La comisión la cambia la dueña y nadie más
 —`exigir_dueno_comision()`—, aunque el empleado maneje el catálogo en Admin.
-**Admin es solo el catálogo** —nombre, precio, categoría, duración, producto,
+**Admin es solo el catálogo** —nombre, precio, categoría, producto,
 depilación— y no muestra ni filtra comisiones: con las dos pantallas tocando lo
 mismo no se sabía cuál mandaba. La migración que los sacó
 (`pasar_generales()`) copió el general a cada una y a cada servicio que no tenía
@@ -458,11 +458,12 @@ lo que se paga y lo único que tienen las filas de antes. **Un día sin horas vi
 en blanco**, aunque tenga horario en la agenda: con el de la agenda puesto se
 guardaba de un toque sin mirar si fue así, y cada hora de más es plata.
 
-**Cuánto dura cada trabajo sale del catálogo** (`items.duracion_min`, por la
-cantidad), y la empleada corrige solo el que no fue así; cero lo vuelve a la del
-catálogo. Lo pendiente sigue al catálogo y el cierre guarda el número en el
-trabajo, así que lo pagado no se mueve. Un trabajo sin duración ni en el
-catálogo ni cargada sigue frenando el cierre.
+**Cuánto duró cada trabajo lo carga ella, uno por uno.** El catálogo no tiene
+duración, por decisión de la dueña, y un trabajo sin duración frena el pago. Lo trabajado antes del cambio
+sigue con la del catálogo (`items.duracion_min`) hasta la fecha que guarda
+`duracion_a_mano_desde()`: pedirle de golpe dos semanas de duraciones frenaba
+todos los pagos. El cierre guarda el número en el trabajo, así que lo pagado no
+se mueve.
 
 **Quién cobra sueldo es una casilla** (`cobra_sueldo`), no tener código. La que
 no la tiene no aparece para pagar, no entra a Sueldos y no tiene valor hora. La
@@ -829,7 +830,7 @@ pytest tests/test_anulaciones.py     # quién puede anular plata y qué queda es
 pytest tests/test_cobro_repetido.py  # que un cobro reintentado no cobre dos veces, y la seña de cada negocio
 pytest tests/test_reparto.py         # que el reparto de depilación cuente la seña como entró
 pytest tests/test_sueldos_valores.py # valor hora de cada una, comisión de cada servicio y los códigos
-pytest tests/test_sueldos_horario.py # el horario en tandas y la duración del catálogo
+pytest tests/test_sueldos_horario.py # el horario en tandas y la duración de cada trabajo
 pytest tests/test_sueldos_pagos.py   # pagar hasta un día, mixto, adelantos y productos
 pytest tests/test_pwa.py             # que la app instalable guarde lo justo y cambie de versión
 node --test "tests/escpos/**/*.test.js"   # el papel, byte a byte contra los golden
