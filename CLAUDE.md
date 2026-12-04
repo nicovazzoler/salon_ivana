@@ -444,8 +444,10 @@ cada servicio.** Se manejan en Sueldos, en la solapa "Valores y comisiones", que
 es solo de la dueña. Un servicio sin número no paga comisión (`pct_de()`), y una
 empleada sin valor hora no cobra horas: no se le inventa uno, y cerrar con horas
 para pagar y sin valor hora se frena. La comisión la cambia la dueña y nadie más
-—`exigir_dueno_comision()`—, aunque el empleado maneje el catálogo en Admin: ahí
-la comisión se ve pero no se edita. La migración que los sacó
+—`exigir_dueno_comision()`—, aunque el empleado maneje el catálogo en Admin.
+**Admin es solo el catálogo** —nombre, precio, categoría, duración, producto,
+depilación— y no muestra ni filtra comisiones: con las dos pantallas tocando lo
+mismo no se sabía cuál mandaba. La migración que los sacó
 (`pasar_generales()`) copió el general a cada una y a cada servicio que no tenía
 el suyo, UNA vez, así que ningún número cambió.
 

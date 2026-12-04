@@ -52,23 +52,12 @@
     <div style="margin-bottom:12px;">
       <input id="buscarItem" class="buscador" placeholder="Buscar por nombre (en todas las categorías)…" style="width:100%;">
     </div>
-    <!-- Ver de una cuáles están marcados a comisión. Están repartidos entre
-         categorías, así que sin esto la única forma de saber cuáles son es
-         abrirlas todas y acordarse. -->
-    <div class="pills" style="margin-bottom:12px;">
-      <button type="button" class="pill" id="soloComision">Solo los que van a comisión</button>
-      <span class="muted" id="cuentaComision"></span>
-    </div>
     <div class="fila">
       <button class="b-out" id="btnRenombrar">Renombrar categoría</button>
       <!-- Modo edición. Se mira de a un ítem casi siempre, pero cuando hay que
            actualizar precios son veinte de una sentada: ahí se prende esto y la
            grilla se convierte en una lista con todos los casilleros abiertos. -->
       <button class="b-out" id="btnEditarTodos">Editar todos</button>
-      <!-- Atajo: prende el filtro de comisión y el modo edición de una. Es lo
-           que se viene a hacer cuando se toca este tema —revisar los
-           porcentajes— y son dos botones separados que hay que saber combinar. -->
-      <button class="b-out" id="btnComisiones">% Comisiones</button>
       <button class="b-ok" id="btnNuevoItem">+ Ítem nuevo</button>
       <!-- El select sigue existiendo escondido: es de donde el resto de la
            pantalla lee qué categoría se está mirando, y el rail lo mueve. -->

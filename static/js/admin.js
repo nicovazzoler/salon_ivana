@@ -12,11 +12,6 @@ const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
    - null       → "Todas", que es una VISTA y no una categoría;
    - undefined  → todavía no se eligió nada (la primera carga elige la primera). */
 let catActual;
-/* La categoría elegida MIENTRAS hay un filtro puesto, que no es `catActual`:
-   sin filtro la categoría ES la vista, y con el filtro de comisión prendido pasa
-   a ser un recorte de arriba de él. En la misma variable, la pantalla muestra
-   una y el rail marca la otra. null = todas. */
-let catFiltro=null;
 let ITEMS_ALL=[];
 /* El mismo mínimo que pide el servidor. Se chequea acá para avisar antes de
    mandar, no en lugar de allá: el que frena de verdad es el backend. */
@@ -48,45 +43,14 @@ async function cargarCats(){
 $("#selCat").onchange=()=>{catActual=$("#selCat").value;$("#buscarItem").value="";filtrarItems();};
 // Escribir en el buscador sale del recorte por categoría: buscar dentro de una
 // sola es justo lo que no sirve cuando no te acordás en cuál lo pusiste.
-$("#buscarItem").oninput=()=>{ catFiltro=null; filtrarItems(); };
-
-/* El filtro de comisión y el buscador son lo mismo: los dos dejan de mirar una
-   categoría y pasan a mirar el catálogo entero. Por eso están en la misma
-   función y se pueden usar juntos ("de los que van a comisión, los que dicen
-   color"). */
-$("#soloComision").onclick=()=>{
-  $("#soloComision").classList.toggle("on");
-  if(!$("#soloComision").classList.contains("on")){
-    /* Apagar el filtro no tiene por qué mudarte de categoría: si venías mirando
-       los de comisión de CORTES, la vista normal se queda en CORTES. Sin esto
-       volvía a la última categoría que se había pedido al servidor, que podía
-       ser cualquiera de hace diez clicks. */
-    if(catFiltro){ catActual = catFiltro; $("#selCat").value = catFiltro; }
-    catFiltro=null;
-  }
-  filtrarItems();
-};
+$("#buscarItem").oninput=()=>filtrarItems();
 
 function filtrarItems(){
   const q=sinAcentos($("#buscarItem").value.trim());
-  const soloCom=$("#soloComision").classList.contains("on");
-  const cuenta=$("#cuentaComision");
-  if(!q && !soloCom){ cuenta.textContent=""; catFiltro=null; cargarItems(); return; }
-  // Con el buscador o el filtro prendidos se sale de la categoría y se mira el
-  // catálogo entero: buscar dentro de una sola es justo lo que no sirve cuando
-  // no te acordás en cuál lo pusiste.
-  let f=ITEMS_ALL;
-  if(soloCom) f=f.filter(i=>i.es_comision);
-  /* Si a la categoría recortada se le sacó la comisión al último ítem, el rail
-     ya no la muestra: sin esto quedaba recortando por una categoría que no está
-     en ninguna parte y la lista aparecía vacía sin decir por qué. */
-  if(catFiltro && !f.some(i=>i.categoria===catFiltro)) catFiltro=null;
-  if(soloCom && catFiltro) f=f.filter(i=>i.categoria===catFiltro);
-  if(q) f=f.filter(i=>sinAcentos(i.nombre).includes(q));
-  cuenta.textContent = soloCom
-    ? `${f.length} ${f.length===1?"ítem":"ítems"} en ${new Set(f.map(i=>i.categoria)).size} ${new Set(f.map(i=>i.categoria)).size===1?"categoría":"categorías"}`
-    : "";
-  renderItems(f, true);
+  if(!q){ cargarItems(); return; }
+  // Con el buscador se mira el catálogo entero: buscar dentro de una sola
+  // categoría es justo lo que no sirve cuando no te acordás en cuál lo pusiste.
+  renderItems(ITEMS_ALL.filter(i=>sinAcentos(i.nombre).includes(q)), true);
 }
 
 async function cargarItems(){
@@ -118,9 +82,7 @@ function renderItems(items, mostrarCat){
     const marcas=[];
     if(mostrarCat) marcas.push(`<span class="cat-mini">${esc(it.categoria)}</span>`);
     if(it.es_producto) marcas.push(`<span class="tag">prod</span>`);
-    if(it.es_comision) marcas.push(`<span class="tag">comisión ${it.comision_pct ?? 0}%</span>`,
-      it.duracion_min ? `<span class="tag">${duracionTexto(it.duracion_min)}</span>`
-                      : `<span class="tag falta">sin duración</span>`);
+    if(it.duracion_min) marcas.push(`<span class="tag">${duracionTexto(it.duracion_min)}</span>`);
     if(it.es_depilacion) marcas.push(`<span class="tag">depilación</span>`);
     b.innerHTML = `<span class="n">${esc(it.nombre)}</span>
       <span class="precios">
@@ -151,14 +113,9 @@ function renderItems(items, mostrarCat){
 function pintarRail(){
   const rail=$("#catRail");
   if(!rail) return;
-  const soloCom = $("#soloComision").classList.contains("on");
-  /* Con el filtro de comisión prendido el rail cuenta SOLO los que van a
-     comisión y esconde las categorías que no tienen ninguno: "CORTES 24" y que
-     al tocarla no aparezca nada se lee como que la pantalla se rompió. */
-  const base = soloCom ? ITEMS_ALL.filter(i=>i.es_comision) : ITEMS_ALL;
   const cuentas=new Map();
-  base.forEach(i=>cuentas.set(i.categoria,(cuentas.get(i.categoria)||0)+1));
-  const buscando = $("#buscarItem").value.trim() || soloCom;
+  ITEMS_ALL.forEach(i=>cuentas.set(i.categoria,(cuentas.get(i.categoria)||0)+1));
+  const buscando = $("#buscarItem").value.trim();
   rail.innerHTML="";
   const agregar=(nombre, etiqueta, cuenta, activa)=>{
     const b=document.createElement("button");
@@ -166,35 +123,26 @@ function pintarRail(){
     b.innerHTML=`<span class="nom">${esc(etiqueta)}</span><span class="cuenta">${cuenta}</span>`;
     b.onclick=()=>{
       $("#buscarItem").value="";
-      /* Tocar una categoría con el filtro de comisión prendido NO lo apaga: es
-         justo la combinación que hace falta para revisar los porcentajes de una
-         categoría entera. Apagándolo, el que venía a eso perdía el filtro y no
-         entendía por qué le aparecieron de golpe los otros veinte ítems. */
-      if(soloCom){ catFiltro = nombre; }
-      else {
-        catFiltro = null;
-        catActual = nombre;                       // null = Todas, y es un estado
-        if(nombre) $("#selCat").value = nombre;
-      }
+      catActual = nombre;                         // null = Todas, y es un estado
+      if(nombre) $("#selCat").value = nombre;
       filtrarItems();
     };
     rail.appendChild(b);
   };
-  agregar(null, "Todas", base.length, buscando ? !catFiltro : catActual == null);
+  agregar(null, "Todas", ITEMS_ALL.length, buscando ? true : catActual == null);
   [...cuentas.keys()].sort().forEach(c =>
-    agregar(c, c, cuentas.get(c), buscando ? c === catFiltro : c === catActual));
+    agregar(c, c, cuentas.get(c), !buscando && c === catActual));
 }
 
-/* La lista entera abierta: nombre, precio y comisión de cada ítem, con UN botón
+/* La lista entera abierta: nombre, precio y duración de cada ítem, con UN botón
    al final. Lo tocado queda marcado hasta que se guarda, porque mirando la lista
    ya no se sabe qué está en la base. Eliminar y la categoría van en el panel de
    Editar, de a uno: entre veinte casilleros se aprieta sin mirar. */
 function renderItemsEditables(items, mostrarCat){
   const cont=$("#listaItems");
   if(items.length===0){ cont.innerHTML='<p class="muted">Sin ítems para mostrar.</p>'; return; }
-  /* Elegir de a varios está en todo el modo edición: en tanda se ponen dos cosas
-     —el porcentaje y la categoría— y mover de categoría hace falta justamente
-     cuando estás mirando una sola y ves los tres que no van ahí. */
+  /* Elegir de a varios está en todo el modo edición: mover de categoría hace
+     falta justamente cuando estás mirando una sola y ves los tres que no van ahí. */
   const eligiendo = items.length > 1;
   if(eligiendo) cont.appendChild(barraSeleccion());
   items.forEach(it=>{
@@ -219,9 +167,8 @@ function renderItemsEditables(items, mostrarCat){
       <span class="meta">
         <span class="transf" style="white-space:nowrap;">→ transf ${fmt(it.precio_transfer||0)}</span>
         ${cat}${it.es_producto?'<span class="tag">prod</span>':''}
-        ${it.es_comision?`<span class="tag">comisión ${it.comision_pct ?? 0}%</span>
-          <span class="pct-fila"><input class="d" type="number" min="0" max="720" step="5" inputmode="numeric"
-            value="${v.duracion||""}" placeholder="—" aria-label="Duración en minutos" style="width:64px;"> min</span>`:''}
+        <span class="pct-fila"><input class="d" type="number" min="0" max="720" step="5" inputmode="numeric"
+          value="${v.duracion||""}" placeholder="—" aria-label="Duración en minutos" style="width:64px;"> min</span>
       </span>
       <span class="acc"></span>`;
     // La categoría no tiene casillero en la fila: se cambia desde la barra de
@@ -398,16 +345,6 @@ async function guardarTodos(){
   await cargarCats();          // redibuja con los precios de transferencia nuevos
 }
 
-/* El atajo a los porcentajes: prende el filtro de comisión y el modo edición
-   juntos, que es lo que hay que combinar para ver todos los porcentajes del
-   catálogo uno abajo del otro. Separados, había que saber que se usaban así. */
-$("#btnComisiones").onclick = () => {
-  $("#buscarItem").value = "";
-  $("#soloComision").classList.add("on");
-  if(!modoEdicion) $("#btnEditarTodos").click();
-  else filtrarItems();
-};
-
 /* El botón que cambia de modo. Al apagarlo se redibuja de cero: si quedó algo
    tipeado sin guardar, la lista vuelve a mostrar lo que está en la base y no lo
    que se había escrito, que es lo que corresponde ver cuando se está leyendo. */
@@ -434,8 +371,7 @@ function cerrarPaneles(){
 
 /* La ficha de un ítem, la misma para editar y para cargar uno nuevo. Todo junto
    y un solo Guardar: con un botón por campo se guarda uno y se pierde el otro
-   sin que nada avise. El porcentaje aparece recién con la comisión prendida,
-   porque hasta entonces no significa nada. */
+   sin que nada avise. La comisión no va acá: es de Sueldos. */
 function fichaItem(it){
   const nuevo = !it;
   const pan = document.createElement("div");
@@ -549,16 +485,14 @@ $("#btnNuevoItem").onclick = () => {
 
 // Uno solo abierto en toda la tarjeta, el de crear incluido.
 $("#btnRenombrar").onclick=async()=>{
-  // Renombrar necesita UNA categoría. Con "Todas" o con un filtro puesto no hay
-  // ninguna elegida, y antes esto abría un prompt que decía "undefined".
-  const cat = catFiltro || catActual;
+  // Renombrar necesita UNA categoría: con "Todas" no hay ninguna elegida.
+  const cat = catActual;
   if(!cat){ toast("Elegí una categoría para renombrarla"); return; }
   const nuevo=await preguntar({ titulo: `Renombrar "${cat}"`, si: "Renombrar", pideTexto: true, linea: true, valor: cat, minimo: 1 });
   if(!nuevo||nuevo.trim()===cat)return;
   await authFetch("/api/categorias",{method:"PUT",headers:{"Content-Type":"application/json"},
     body:JSON.stringify({viejo:cat,nuevo:nuevo.trim()})});
   if(catActual === cat) catActual = nuevo.trim();
-  if(catFiltro === cat) catFiltro = nuevo.trim();
   toast("Categoría renombrada");await cargarCats();
 };
 
