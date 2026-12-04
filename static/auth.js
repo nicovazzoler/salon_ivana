@@ -240,6 +240,9 @@ window.pintarBotonTema = pintarBotonTema;
    cobran. Con parseInt a secas "15.000" daba $15. */
 function aPesos(texto, conSigno = false){
   const t = String(texto ?? "").trim();
+  // Solo un número escrito normal; "500+300" o "1e5" dan 0 y piden corregir,
+  // en vez de pegar los dígitos y leer $500.300.
+  if(!/^[-−+]?\s*\$?\s*[\d.\s]*(,\d*)?$/.test(t)) return 0;
   const n = parseInt(t.split(",")[0].replace(/\D/g, ""), 10) || 0;
   return conSigno && /^[-−]/.test(t) ? -n : n;
 }
