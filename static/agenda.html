@@ -413,8 +413,8 @@
   </div>
   
   <div class="vista-dia" id="vistaDiaSwitch">
-    <button class="chip" data-v="columnas">Columnas</button>
     <button class="chip" data-v="lista">Lista</button>
+    <button class="chip" data-v="columnas">Columnas</button>
     <span style="flex:1;"></span>
     <button class="b-out" id="btnAusencia">Ausencia</button>
   </div>
@@ -545,13 +545,14 @@ const esc = t => String(t ?? "").replace(/[&<>"']/g,
 
 const PX_MIN = 1.1;                       // alto de un minuto: 11 horas ≈ 725 px
 const MIN_SLOT = 15;                      // el paso al tocar un hueco
-let VISTA_DIA = localStorage.getItem("agenda_vista_dia") || "columnas";
+// Abre siempre en lista: las columnas se eligen para mirar un rato, no quedan.
+let VISTA_DIA = "lista";
 
 const aMin = t => { const [h,m]=t.split(":").map(Number); return h*60+m; };
 const aHHMM = m => `${String(Math.floor(m/60)).padStart(2,"0")}:${String(m%60).padStart(2,"0")}`;
 
 document.querySelectorAll("#vistaDiaSwitch .chip").forEach(b=>{
-  b.onclick=()=>{ VISTA_DIA=b.dataset.v; localStorage.setItem("agenda_vista_dia", VISTA_DIA); renderDia(); };
+  b.onclick=()=>{ VISTA_DIA=b.dataset.v; renderDia(); };
 });
 function marcarSwitch(){
   const sw=$("#vistaDiaSwitch");
