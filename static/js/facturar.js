@@ -27,7 +27,7 @@ function toast(m){const t=$("#toast");t.textContent=m;t.classList.add("show");se
 
 $("#btnGuardarEgreso").onclick=async()=>{
   const tipo=$("#egTipo").value.trim();
-  const monto=parseInt($("#egMonto").value);
+  const monto=aPesos($("#egMonto").value);
   if(!tipo || !monto){ toast("Completá tipo y monto"); return; }
   await authFetch("/api/tipos-egreso",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({nombre:tipo})});
   const fecha = ($("#egFecha") && $("#egFecha").value) || null;
@@ -376,7 +376,7 @@ const NO_ES_SENA = "La seña no es un ítem: se toma con \"+ Seña\", al lado de
 
 function agregarExtra(){
   const concepto=$("#exConcepto").value.trim();
-  const monto=parseInt($("#exMonto").value)||0;
+  const monto=aPesos($("#exMonto").value);
   if(!concepto){ toast("Poné un concepto"); return; }
   if(monto<=0){ toast("El monto tiene que ser mayor a 0"); return; }
   if(esSena(concepto)){ toast(NO_ES_SENA); return; }
@@ -552,7 +552,7 @@ function renderTicket(){
 
       const inputprecio = row.querySelector(".precio-item-extra");
       inputprecio.oninput = e => {
-        l.precio = Number(e.target.value) || 0;
+        l.precio = aPesos(e.target.value);
         l.precioTransfer = calcularTransfer(l.precio);
         row.querySelector(".transfer-vivo").textContent = "transf " + fmt(l.precioTransfer);
       };
@@ -616,7 +616,7 @@ function renderTicket(){
       });
 
       inp.oninput = () => {
-        let v = parseInt(inp.value);
+        let v = enPesos ? aPesos(inp.value, true) : parseInt(inp.value);
         if(isNaN(v)) v = 0;
         if(enPesos){
           l.ajusteMonto = v; l.ajustePct = 0;
@@ -848,7 +848,7 @@ function textoCobrar(){
     default:         return "Elegí cómo paga";
   }
 }
-const montoDeja = () => formaPago === "cuenta" ? Math.max(0, parseInt($("#dejaMonto").value) || 0) : 0;
+const montoDeja = () => formaPago === "cuenta" ? aPesos($("#dejaMonto").value) : 0;
 
 function pintarFormas(){
   document.querySelectorAll("#comoPaga .cp").forEach(b => b.classList.toggle("on", b.dataset.forma === formaPago));
@@ -1245,7 +1245,7 @@ async function abrirMixto(){
 
 function calcularMixto(){
   const D = mxDeudaActual;                          
-  const E = parseInt($("#mxEfectivo").value)||0;    
+  const E = aPesos($("#mxEfectivo").value);    
   const aviso = $("#mxAviso");
   // Deuda cubierta: la misma cuenta que saldado_por_efectivo() en main.py, con la
   // proporción del ticket entero: con seña, D es lo que queda y no el total.
@@ -1286,7 +1286,7 @@ $("#mxEfectivo").oninput = calcularMixto;
 
 $("#mxRegistrar").onclick=async()=>{
   $("#mxRegistrar").disabled = true;                 // evitar doble click y duplicados
-  const E = parseInt($("#mxEfectivo").value)||0;
+  const E = aPesos($("#mxEfectivo").value);
   const alias = $("#mxAlias").value.trim() || null;
 
   const otroDia = esDeOtroDia();

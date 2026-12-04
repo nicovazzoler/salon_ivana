@@ -228,7 +228,7 @@ function renderItemsEditables(items, mostrarCat){
     // arriba, para varios de una. La fila la lleva puesta para saber si se movió.
     let catFila = v.categoria || it.categoria;
     const leer=()=>({nombre:row.querySelector(".n").value.trim(),
-                     precio:parseInt(row.querySelector(".p").value,10),
+                     precio:aPesos(row.querySelector(".p").value),
                      categoria:catFila,
                      duracion:parseInt(row.querySelector(".d")?.value,10) || 0});
     const original=JSON.stringify({nombre:it.nombre, precio:it.precio,
@@ -494,7 +494,7 @@ function fichaItem(it){
 
   $$(".guardar").onclick = async () => {
     const nombre = $$(".f-nombre").value.trim();
-    const precio = parseInt($$(".f-precio").value, 10);
+    const precio = aPesos($$(".f-precio").value);
     const categoria = $$(".f-cat").value.trim();
     if(!nombre){ toast("El nombre no puede quedar vacío"); return; }
     if(!(precio > 0)){ toast("El precio tiene que ser mayor a 0"); return; }

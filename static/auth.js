@@ -235,6 +235,18 @@ window.pintarBotonTema = pintarBotonTema;
    guardar y esto muestra igual los nombres viejos, que quedaron sin normalizar. */
 /* Para buscar: minúscula y sin acentos, así "nunez" encuentra a "Núñez". Es la
    misma cuenta que _plano() del backend, que es el que busca clientes y tickets. */
+/* Plata tipeada a mano, en pesos enteros. Los puntos son de miles ("15.000" son
+   quince mil, no quince) y lo que va después de la coma son centavos, que no se
+   cobran. Con parseInt a secas "15.000" daba $15. */
+function aPesos(texto, conSigno = false){
+  const t = String(texto ?? "").trim();
+  // Solo un número escrito normal; "500+300" o "1e5" dan 0 y piden corregir,
+  // en vez de pegar los dígitos y leer $500.300.
+  if(!/^[-−+]?\s*\$?\s*[\d.\s]*(,\d*)?$/.test(t)) return 0;
+  const n = parseInt(t.split(",")[0].replace(/\D/g, ""), 10) || 0;
+  return conSigno && /^[-−]/.test(t) ? -n : n;
+}
+
 function sinAcentos(t){
   return String(t ?? "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 }

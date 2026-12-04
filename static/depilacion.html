@@ -453,14 +453,14 @@ function abrirAlta(cat){
     <p class="nota aCuenta"></p>`;
   const nom = caja.querySelector(".aNombre"), pre = caja.querySelector(".aPrecio");
   const cuenta = () => {
-    const v = parseInt(pre.value, 10) || 0;
+    const v = aPesos(pre.value);
     caja.querySelector(".aCuenta").textContent = v
       ? `Pagando en efectivo sale ${fmt(Math.round(v * 0.9))}.` : "";
   };
   pre.addEventListener("input", cuenta);
   caja.querySelector(".aCancelar").onclick = () => { caja.hidden = true; caja.innerHTML = ""; };
   caja.querySelector(".aGuardar").onclick = async () => {
-    const nombre = nom.value.trim(), transfer = parseInt(pre.value, 10) || 0;
+    const nombre = nom.value.trim(), transfer = aPesos(pre.value);
     if(!nombre){ toast("Falta el nombre"); nom.focus(); return; }
     if(transfer <= 0){ toast("Falta el precio"); pre.focus(); return; }
     const r = await authFetch("/api/items", {method:"POST",
@@ -1047,7 +1047,7 @@ function editarGasto(boton){
   inp.focus(); inp.select();
   caja.querySelector(".gNo").onclick = () => caja.remove();
   caja.querySelector(".gSi").onclick = async () => {
-    const monto = parseInt(inp.value, 10) || 0;
+    const monto = aPesos(inp.value);
     if(monto <= 0){ toast("Poné cuánto fue"); return; }
     const r = await pedir("/api/depilacion/gasto/" + boton.dataset.id, {method:"PUT",
       headers:{"Content-Type":"application/json"},
@@ -1148,7 +1148,7 @@ async function formGasto(clase){
   };
   caja.querySelector(".gNo").onclick = () => caja.remove();
   caja.querySelector(".gOk").onclick = async () => {
-    const monto = parseInt(caja.querySelector(".gMonto").value, 10) || 0;
+    const monto = aPesos(caja.querySelector(".gMonto").value);
     if(monto <= 0){ toast("Poné cuánto fue"); return; }
     // Sin fecha: el egreso sale con la de hoy, que es cuando sale la plata del
     // cajón. De qué reparto se resta lo dice la sesión, no esa fecha.

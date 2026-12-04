@@ -68,7 +68,7 @@ function panelSena(clienteId, nombre, alGuardar, negocio){
   });
 
   let elegidoNegocio = negocio || null;
-  const valor = () => parseInt(pan.querySelector(".sMonto").value, 10) || 0;
+  const valor = () => aPesos(pan.querySelector(".sMonto").value);
   // El botón dice cuánto se cobra: la de peluquería en efectivo lleva el 10%
   // (la misma cuenta que crear_sena); la de depilación entra entera.
   function pintarBoton(){
