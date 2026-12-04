@@ -175,7 +175,7 @@ async function init(){
 /* La vista previa del recibo de seña: espejo de lo que sale por la comandera. */
 function renderSena(){
   const s=SENA, partes=[];
-  partes.push(`<div class="tit">SEÑA</div>`);
+  partes.push(`<div class="c"><b>SEÑA</b></div>`);
   partes.push(`<div class="fila"><span>Recibo <b>N-${String(s.numero||0).padStart(5,"0")}</b></span><span class="der chico">${s.fecha} ${s.hora||""}</span></div>`);
   partes.push(`<div class="sep"></div>`);
   partes.push(`<div class="fila"><span>Cliente</span><span class="der">${esc(s.cliente||"—")}</span></div>`);
