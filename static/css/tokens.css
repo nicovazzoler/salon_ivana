@@ -262,7 +262,7 @@
   --sup-tile-hover:#29231b;
   --sup-chip:#25201a;
   --sup-campo:#15110c;
-  --linea:#2a241c;
+  --linea:#3b3227;               /* el filete: más bajo no se ve en la tablet con poco brillo */
   --campo-borde:#3b3227;
   --bronce-a12:rgba(212,180,106,.12);
 
