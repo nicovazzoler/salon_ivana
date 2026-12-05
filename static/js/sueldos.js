@@ -1406,10 +1406,13 @@ function panelAgregarComision(){
   };
 }
 
-$("#buscaServ").oninput = pintarComisiones;
-$("#variosCom").onclick = () => { ELIGIENDO_C = !ELIGIENDO_C; ELEGIDOS.clear(); pintarComisiones(); };
-$("#agregarCom").onclick = panelAgregarComision;
-$("#hojaValores .buscar-ico").insertAdjacentHTML("afterbegin", icono("buscar"));
+// La hoja es de la dueña: al empleado ajustarPorRol() se la saca de la página.
+if($("#hojaValores")){
+  $("#buscaServ").oninput = pintarComisiones;
+  $("#variosCom").onclick = () => { ELIGIENDO_C = !ELIGIENDO_C; ELEGIDOS.clear(); pintarComisiones(); };
+  $("#agregarCom").onclick = panelAgregarComision;
+  $("#hojaValores .buscar-ico").insertAdjacentHTML("afterbegin", icono("buscar"));
+}
 
 async function guardarValor(url, cuerpo){
   const r = await authFetch(url, {method:"PUT", headers:{"Content-Type":"application/json"}, body: JSON.stringify(cuerpo)});
