@@ -229,3 +229,14 @@ def test_con_trabajos_ese_dia_no_se_marca_falta(db, api):
                                                    "minutos": 90})
     r = api.put("/api/sueldos/horas", json={"empleado_id": e.id, "fecha": f, "falta": True})
     assert r.status_code == 400 and "trabajos" in r.json()["detail"]
+
+
+def test_sin_pagos_los_dias_arrancan_en_el_corte(db, api, monkeypatch):
+    sabado = main.date(2026, 12, 5)
+    monkeypatch.setattr(main, "hoy_argentina", lambda: sabado)
+    db.add(models.Config(clave="sueldos_arranque", valor="2026-11-28")); db.commit()
+    e = carla(db)
+    r = api.get(f"/api/sueldos/pendiente?empleado_id={e.id}").json()
+    fechas = [d["fecha"] for d in r["dias"]]
+    assert fechas[0] == "2026-11-28" and "2026-12-04" in fechas
+    assert r["inicio"] == "2026-11-28"

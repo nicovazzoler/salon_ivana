@@ -2141,7 +2141,10 @@ def resumen_pendiente(db, empleado, hasta: date | None = None) -> dict:
     ultimo = (db.query(func.max(models.Liquidacion.hasta))
                 .filter(models.Liquidacion.empleado_id == empleado.id,
                         _no_depi(models.Liquidacion.depilacion)).scalar())
-    relleno = (date.fromisoformat(ultimo) + timedelta(days=1)) if ultimo else ciclo_de(hoy)[0]
+    # Sin ningún pago, desde el corte: con la semana en curso, cada sábado se
+    # perdían de vista los días en blanco de la semana anterior, sin pagar.
+    relleno = (date.fromisoformat(ultimo) + timedelta(days=1) if ultimo
+               else date.fromisoformat(arranque) if arranque else ciclo_de(hoy)[0])
     f = max(relleno, hoy - timedelta(days=13))
     while f.isoformat() <= tope:
         iso = f.isoformat()
