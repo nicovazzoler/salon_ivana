@@ -1365,7 +1365,7 @@ function panelAgregarComision(){
       ok.textContent = "Agregar";
       return;
     }
-    zona.innerHTML = `<label class="buscar-ico" style="max-width:none">${icono("buscar")}
+    zona.innerHTML = `<label class="buscar-ico">${icono("buscar")}
         <input id="aBusca" placeholder="Buscar en el catálogo" aria-label="Buscar en el catálogo" autocomplete="off"></label>
       <div class="busca-lista" id="aLista"></div>`;
     const busca = $p("#aBusca");
