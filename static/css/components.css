@@ -1081,6 +1081,8 @@ body:has(.barra-cobro:not([hidden])) .toast{ bottom:100px; }
 .previa td:first-child{ color:var(--text-titulo); }
 .previa td.viejo{ color:var(--text-tenue); text-decoration:line-through; }
 .previa td.nuevo{ font-weight:var(--fw-bold); color:var(--text-titulo); }
+/* En la columna del panel, el flex del buscador de las barras lo estiraba a lo alto */
+.panel-cuerpo .buscar-ico{ flex:none; max-width:none; order:0; }
 .busca-lista{ display:flex; flex-direction:column; max-height:330px; overflow-y:auto; border-top:1px solid var(--border-sutil); }
 .busca-lista button{ display:flex; justify-content:space-between; align-items:center; gap:10px; margin:0; padding:11px 4px; border:0; border-bottom:1px solid var(--border-sutil);
   border-radius:0; background:transparent; color:var(--text); text-align:left; font-weight:var(--fw-normal); }
