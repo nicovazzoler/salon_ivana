@@ -289,3 +289,20 @@ def test_poner_el_fijo_no_cobra_semanas_de_antes(db, api):
     assert api.put(f"/api/empleados/{e.id}", json={"fijo_semanal": 0}).status_code == 200
     db.expire_all()
     assert (e.fijo_semanal, e.fijo_desde) == (None, None)
+
+
+def test_el_detalle_del_cobro_dice_de_que_ticket_salio_cada_trabajo(db, api):
+    e = carla(db)
+    comp = models.Comprobante(tipo="ticket", numero=233, cliente_nombre="Jimena Soler", fecha=main.fecha_hora_now_utc())
+    db.add(comp); db.flush()
+    linea = models.ComprobanteLinea(comprobante_id=comp.id, nombre="Color raíz", cantidad=1, precio_unit=22300)
+    liq = models.Liquidacion(empleado_id=e.id, desde="2026-11-21", hasta="2026-11-27", total=8000)
+    db.add_all([linea, liq]); db.flush()
+    db.add_all([models.TrabajoComision(linea_id=linea.id, empleado_id=e.id, nombre="Color raíz", fecha="2026-11-21",
+                                       minutos=60, liquidacion_id=liq.id, base=20000, comision=8000),
+                models.TrabajoComision(empleado_id=e.id, nombre="Lavado", fecha="2026-11-21",
+                                       minutos=30, liquidacion_id=liq.id, base=7000, comision=2800)])
+    db.commit()
+    trabajos = api.get(f"/api/sueldos/liquidaciones/{liq.id}").json()["trabajos"]
+    assert [(t["numero"], t["cliente"], t["suelto"]) for t in trabajos] == [
+        (233, "Jimena Soler", False), (None, None, True)]
