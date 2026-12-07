@@ -399,51 +399,101 @@ const formaTexto = f => !f ? "" : f === "Mixto" ? "mixto" : "en " + f.toLowerCas
 
 // Un cobro. Con `nombre`, la fila dice de quién es: es la lista de la dueña.
 function cobroHTML(l, nombre){
-  const k = "liq-" + l.id, ab = ABIERTOS.has(k) && DETALLES.has(k);
   const dia = l.pagado;
   const det = [nombre ? null : (l.desde ? `${diaCorto(l.desde).toLowerCase()} a ${diaCorto(l.hasta).toLowerCase()}` : null),
                formaTexto(l.forma_pago) || null,
                l.descuentos ? `menos ${fmt(l.descuentos)} de descuentos` : null,
                l.parcial ? "pago parcial" : null].filter(Boolean).join(" · ");
-  return `<div class="hist${nombre ? " hist-emp" : ""}${ab ? " abierto" : ""}"><button class="hist-fila" data-k="${k}" aria-expanded="${ab}">
+  return `<div class="hist${nombre ? " hist-emp" : ""}"><button class="hist-fila" data-liq="${l.id}">
       <span><b>${nombre ? esc(nombre) : `${diaDe(dia)} ${dm(dia)}`}</b><span class="det">${det}</span></span>
-      <span class="plata">${fmt(l.total)}</span><span class="flecha">${icono("flecha")}</span></button>
-    ${ab ? resumenCobro(DETALLES.get(k)) : ""}</div>`;
+      <span class="plata">${fmt(l.total)}</span><span class="flecha">${icono("flecha")}</span></button></div>`;
 }
 
 function engancharHistorial(caja, repintar){
   caja.querySelectorAll(".hist-fila").forEach(b => b.onclick = async () => {
+    if(b.dataset.liq){ verCobro(LIQS.find(l => l.id === Number(b.dataset.liq))); return; }
     const k = b.dataset.k;
-    if(ABIERTOS.has(k)) ABIERTOS.delete(k);
-    else {
-      ABIERTOS.add(k);
-      if(k.startsWith("liq-") && !DETALLES.has(k))
-        DETALLES.set(k, await (await pedir("/api/sueldos/liquidaciones/" + k.slice(4))).json());
-    }
+    ABIERTOS.has(k) ? ABIERTOS.delete(k) : ABIERTOS.add(k);
     repintar();
   });
 }
 
+// El detalle entero de un cobro, en un panel: es largo y se lee, no se toca.
+async function verCobro(l){
+  const k = "liq-" + l.id;
+  if(!DETALLES.has(k)){
+    const r = await pedir("/api/sueldos/liquidaciones/" + l.id);
+    if(!r.ok){ toast("No se pudo abrir ese cobro"); return; }
+    DETALLES.set(k, await r.json());
+  }
+  const pagado = `${diaDe(l.pagado)} ${dm(l.pagado)}`;
+  const periodo = l.desde ? `${diaCorto(l.desde).toLowerCase()} a ${diaCorto(l.hasta).toLowerCase()}` : "";
+  const p = abrirPanel({
+    titulo: DUENO ? `${l.empleado} · ${pagado}` : `Cobro del ${pagado.toLowerCase()}`,
+    sub: periodo ? `Lo trabajado del ${periodo}` : "",
+    cuerpo: detalleCobro(DETALLES.get(k)),
+    pie: `<span class="separa"></span><button type="button" class="b-out" id="cCerrar">Cerrar</button>`,
+  });
+  p.$("#cCerrar").onclick = p.cerrar;
+  p.panel.querySelectorAll("button.cd-fila").forEach(b => b.onclick = () => {
+    const abre = b.getAttribute("aria-expanded") !== "true";
+    b.setAttribute("aria-expanded", abre);
+    b.parentElement.classList.toggle("abierto", abre);
+    b.nextElementSibling.hidden = !abre;
+  });
+}
+
+// Un porcentaje dicho como en la pantalla de comisiones: 40, o 37,5.
+const pctTexto = (com, base) => {
+  const x = Math.round(com * 1000 / base) / 10;
+  return (Number.isInteger(x) ? x : x.toFixed(1).replace(".", ",")) + "%";
+};
+
 // Los números salen de la foto del cierre: lo que se pagó, no lo que daría hoy.
-function resumenCobro(liq){
+function detalleCobro(liq){
+  const vh = liq.valor_hora || 0;
   const fechas = [...new Set([...liq.dias.map(d => d.fecha), ...liq.trabajos.map(t => t.fecha)])].sort();
-  const filas = fechas.map(f => {
+  const dias = fechas.map(f => {
     const d = liq.dias.find(x => x.fecha === f) || {minutos: 0, tandas: []};
-    const tr = liq.trabajos.filter(t => t.fecha === f);
+    const tr = liq.trabajos.filter(t => t.fecha === f).sort((a, b) => (a.numero ?? Infinity) - (b.numero ?? Infinity));
     const com = tr.reduce((a, t) => a + t.comision, 0), mt = tr.reduce((a, t) => a + t.minutos, 0);
-    const pagos = Math.max(d.minutos - mt, 0), horas = redondear(pagos * (liq.valor_hora || 0) / 60);
-    return `<div class="rd"><b>${diaCorto(f)}</b>
-      <span class="det">${d.minutos ? `${hhmm(d.minutos)} en el local` : d.falta ? "no vino" : "sin horas"}${tr.length
-        ? ` <em>· ${plural(tr.length, "trabajo", "trabajos")}, ${fmt(com)}</em>` : ""}${
-        d.minutos ? ` <em>· ${hhmm(pagos)} por hora, ${fmt(horas)}</em>` : ""}</span>
-      <span class="plata">${fmt(com + horas)}</span></div>`;
+    const pagos = Math.max(d.minutos - mt, 0), horas = redondear(pagos * vh / 60);
+    const horario = d.falta ? "no vino" : d.minutos ? (d.tandas.length ? textoTandas(d.tandas).replace(/\b0(\d:)/g, "$1") : hhmm(d.minutos)) : "sin horario";
+    const cuenta = d.minutos ? `<div class="cd-cuenta">${hhmm(d.minutos)} en el local${mt ? ` − ${hhmm(mt)} en trabajos` : ""} = <b>${hhmm(pagos)} por hora, ${fmt(horas)}</b></div>` : "";
+    const trabajos = tr.map(t => {
+      const de = t.suelto ? "sin comprobante" : `${esc(t.cliente ? titulo(t.cliente) : "mostrador")}${t.numero ? ` · #${t.numero}` : ""}`;
+      return `<div class="cd-tr"><b>${esc(t.nombre)}${t.cantidad > 1 ? ` ×${t.cantidad}` : ""}</b><span class="plata">${fmt(t.comision)}</span>
+        <span class="det">${de} · ${t.minutos ? hhmm(t.minutos) : "sin duración"}${t.base ? ` · ${pctTexto(t.comision, t.base)} de ${fmt(t.base)}` : ""}</span></div>`;
+    }).join("");
+    const cab = `<b>${diaCorto(f)}</b>
+        <span class="det">${horario}${tr.length ? `<small>${plural(tr.length, "trabajo", "trabajos")}</small>` : ""}</span>
+        <span class="plata">${fmt(com + horas)}</span>`;
+    // Un día sin nada adentro (el que no vino) no se abre
+    if(!cuenta && !trabajos) return `<div class="cd"><div class="cd-fila">${cab}<span></span></div></div>`;
+    return `<div class="cd"><button type="button" class="cd-fila" aria-expanded="false">${cab}<span class="flecha">${icono("flecha")}</span></button>
+      <div class="cd-cuerpo" hidden>${cuenta}${trabajos}</div></div>`;
   }).join("");
-  const movs = (liq.movimientos || []).map(m => `<div class="rd"><b>${m.tipo === "adelanto" ? "Adelanto" : "Producto"}</b>
-      <span class="det">${diaCorto(m.fecha)}${m.tipo === "producto" ? ` · ${esc(m.nombre)}${m.cantidad > 1 ? " ×" + m.cantidad : ""}` : ""}</span>
-      <span class="plata resta">${fmt(-m.monto)}</span></div>`).join("");
-  const fijo = liq.total_fijo ? `<div class="rd"><b>Fijo por semana</b><span></span><span class="plata">${fmt(liq.total_fijo)}</span></div>` : "";
-  return `<div class="resumen-dias">${filas || (fijo ? "" : `<div class="rd"><span class="det">Sin detalle de días.</span></div>`)}${fijo}${movs}
-    <div class="rd tot"><span>Cobrado</span><span></span><span class="plata">${fmt(liq.total)}</span></div></div>`;
+
+  const movs = (liq.movimientos || []).filter(m => !m.anulado);
+  const suma = tipo => movs.filter(m => m.tipo === tipo).reduce((a, m) => a + m.monto, 0);
+  const movHTML = movs.map(m => `<div class="cd-mov"><b>${m.tipo === "adelanto" ? "Adelanto"
+        : `${esc(m.nombre)}${m.cantidad > 1 ? " ×" + m.cantidad : ""}`}</b><span class="plata">${fmt(-m.monto)}</span>
+      <span class="det">${diaCorto(m.fecha)} · ${m.tipo === "adelanto" ? formaTexto(m.forma_pago)
+        : `producto · de lista ${fmt((m.precio_lista || 0) * (m.cantidad || 1))}`}</span></div>`).join("");
+  const nTr = liq.trabajos.length;
+  const renglon = (rot, chico, monto) => `<div class="r"><span>${rot}${chico ? `<small>${chico}</small>` : ""}</span><span class="plata">${monto}</span></div>`;
+  const pie = [formaTexto(liq.forma_pago), liq.egreso_numero ? `egreso #${liq.egreso_numero}` : null].filter(Boolean).join(" · ");
+  return `${dias || `<p class="tenue">Sin detalle de días.</p>`}
+    ${movHTML ? `<h4 class="cd-sec">Adelantos y productos</h4>${movHTML}` : ""}
+    <div class="cd-tot">
+      ${nTr || liq.total_comisiones ? renglon("Comisiones", `${plural(nTr, "trabajo", "trabajos")} · ${hhmm(liq.minutos_comision || 0)}`, fmt(liq.total_comisiones)) : ""}
+      ${vh || liq.total_horas ? renglon("Horas", `${hhmm(liq.minutos_pagados || 0)} a ${fmt(vh)} la hora`, fmt(liq.total_horas)) : ""}
+      ${liq.total_fijo ? renglon("Fijo por semana", "", fmt(liq.total_fijo)) : ""}
+      ${suma("adelanto") ? renglon("Adelantos", "", fmt(-suma("adelanto"))) : ""}
+      ${suma("producto") ? renglon("Productos", "", fmt(-suma("producto"))) : ""}
+      <div class="r fin"><span>Cobrado${pie ? `<small>${pie}</small>` : ""}</span><span class="plata">${fmt(liq.total)}</span></div>
+    </div>
+    ${liq.notas ? `<p class="cd-nota">${esc(liq.notas)}</p>` : ""}`;
 }
 
 /* ======================= los días ======================= */

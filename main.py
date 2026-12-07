@@ -3300,6 +3300,12 @@ def detalle_liquidacion(liq_id: int, user = Depends(usuario_actual),
     horas = (db.query(models.HoraTrabajada)
                .filter(models.HoraTrabajada.liquidacion_id == liq.id)
                .order_by(models.HoraTrabajada.fecha).all())
+    # De qué ticket salió cada trabajo. El nombre de la clienta es el del
+    # comprobante, como quedó impreso.
+    ids = [t.linea_id for t in trabajos if t.linea_id]
+    comp_de = dict(db.query(models.ComprobanteLinea.id, models.Comprobante)
+                     .join(models.Comprobante, models.Comprobante.id == models.ComprobanteLinea.comprobante_id)
+                     .filter(models.ComprobanteLinea.id.in_(ids)).all()) if ids else {}
     return {
         "id": liq.id, "empleado": liq.empleado.nombre if liq.empleado else None,
         "cerrada": hora_argentina(liq.cerrada).isoformat() if liq.cerrada else None,
@@ -3320,8 +3326,10 @@ def detalle_liquidacion(liq_id: int, user = Depends(usuario_actual),
                   "falta": bool(h.falta)} for h in horas],
         "trabajos": [{"fecha": t.fecha, "nombre": t.nombre, "cantidad": t.cantidad or 1,
                       "minutos": t.minutos or 0, "base": t.base or 0, "comision": t.comision or 0,
-                      "suelto": t.linea_id is None}
-                     for t in trabajos]}
+                      "suelto": t.linea_id is None,
+                      "numero": c.numero if c else None,
+                      "cliente": c.cliente_nombre if c else None}
+                     for t in trabajos for c in [comp_de.get(t.linea_id)]]}
 
 @app.get("/api/empleados")
 def listar_empleados(todos: bool = False, user = Depends(usuario_actual), db: Session = Depends(get_db)):
