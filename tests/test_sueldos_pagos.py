@@ -233,7 +233,10 @@ def test_a_una_se_le_paga_hasta_otro_dia(db, api):
     assert [d["fecha"] for d in pendiente(api, e)["dias"] if d["minutos"]] == [hoy]
 
 
-def test_el_periodo_dice_desde_cuando_corre(db, api):
+def test_el_periodo_dice_desde_cuando_corre(db, api, monkeypatch):
+    # Un miércoles: un domingo o un lunes el último día abierto no es hoy, y
+    # pagado hasta el sábado todavía corren los días de la pelu cerrada.
+    monkeypatch.setattr(main, "hoy_argentina", lambda: main.date(2026, 12, 9))
     e, it = carla(db), servicio(db)
     ayer, hoy = dias_abiertos()
     for f in (ayer, hoy):
