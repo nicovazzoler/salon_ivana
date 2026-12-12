@@ -44,8 +44,9 @@
      alinea a la derecha, que es donde se compara una cifra con la de arriba.
      Con todo a la derecha, el tipo y el concepto quedaban pegados al monto y
      separados del resto por un agujero. */
-  .t-egresos th:nth-child(-n+4), .t-egresos td:nth-child(-n+4){ text-align:left; }
-  .col-tipo{ white-space:nowrap; }
+  .t-egresos th:nth-child(-n+5), .t-egresos td:nth-child(-n+5){ text-align:left; }
+  .col-tipo, .col-forma{ white-space:nowrap; }
+  .forma-cel{ display:none; color:var(--text-tenue); font-size:var(--fs-sm); }
   /* El concepto se queda con lo que sobra y parte en dos renglones si hace
      falta: es lo único de la fila que puede ser largo. */
   .col-conc{ width:99%; white-space:normal; word-break:break-word; }
@@ -87,13 +88,16 @@
     #detalle table:not(.t-egresos) tr > td:nth-child(4){ grid-area:1/4; text-align:right; white-space:nowrap; }
     #detalle table:not(.t-egresos) tr > td:nth-child(5){ grid-area:2/4; text-align:right; }
     /* Egresos: el concepto arriba con su monto, y abajo el número, la hora, el
-       tipo y los botones. */
+       tipo con la forma y los botones. La forma va pegada al tipo porque en su
+       propia columna no entra al lado de los botones. */
     #detalle .t-egresos tr > td:nth-child(1){ grid-area:2/1; }
     #detalle .t-egresos tr > td:nth-child(2){ grid-area:2/2; color:var(--text-tenue); font-size:var(--fs-sm); }
     #detalle .t-egresos tr > td:nth-child(3){ grid-area:2/3; }
     #detalle .t-egresos tr > td:nth-child(4){ grid-area:1/1/auto/4; width:auto; }
-    #detalle .t-egresos tr > td:nth-child(5){ grid-area:1/4; text-align:right; white-space:nowrap; }
-    #detalle .t-egresos tr > td:nth-child(6){ grid-area:2/4; text-align:right; white-space:nowrap; }
+    #detalle .t-egresos tr > td:nth-child(5){ display:none; }
+    #detalle .t-egresos tr > td:nth-child(6){ grid-area:1/4; text-align:right; white-space:nowrap; }
+    #detalle .t-egresos tr > td:nth-child(7){ grid-area:2/4; text-align:right; white-space:nowrap; }
+    #detalle .forma-cel{ display:inline; }
     /* Editando, el casillero se queda con el ancho del renglón: con el ancho
        fijo de la tablet no entra ni el tipo. */
     #detalle .celda-input{ width:100%; }
@@ -300,7 +304,7 @@ async function cargarDia(){
     html += '</tbody></table></div>';
   }
   if(d.egresos_detalle && d.egresos_detalle.length){
-    html += '<b class="sub-titulo">Egresos del día</b><div class="tabla-scroll"><table class="t-egresos" style="margin-top:6px;"><thead><tr><th>N°</th><th>Hora</th><th>Tipo</th><th>Concepto</th><th>Monto</th><th></th></tr></thead><tbody>';
+    html += '<b class="sub-titulo">Egresos del día</b><div class="tabla-scroll"><table class="t-egresos" style="margin-top:6px;"><thead><tr><th>N°</th><th>Hora</th><th>Tipo</th><th>Concepto</th><th>Forma</th><th>Monto</th><th></th></tr></thead><tbody>';
     d.egresos_detalle.forEach(e=>{
       // El empleado directamente no recibe los privados; la dueña los ve marcados,
       // para saber cuál de los egresos del día no está en la caja del otro.
@@ -309,10 +313,11 @@ async function cargarDia(){
       html+=`<tr data-tipo="${e.tipo||''}" data-conc="${e.concepto||''}" data-monto="${e.monto}">
         <td class="num-egreso">${e.numero ? "#"+e.numero : "—"}</td>
         <td>${e.hora}${marca}</td>
-        <td class="col-tipo"><span id="ec_tipotxt_${e.id}">${esc(e.tipo||'—')}</span>
+        <td class="col-tipo"><span id="ec_tipotxt_${e.id}">${esc(e.tipo||'—')}</span><span class="forma-cel"> · ${esc(e.forma_pago||'—')}</span>
            <input id="ec_tipo_${e.id}" value="${esc(e.tipo||'')}" class="celda-input" style="display:none;"></td>
-        <td class="col-conc"><span id="ec_conctxt_${e.id}">${esc(e.concepto||(e.resumen ? e.forma_pago : '')||'—')}</span>
+        <td class="col-conc"><span id="ec_conctxt_${e.id}">${esc(e.concepto||'—')}</span>
            <input id="ec_conc_${e.id}" value="${esc(e.concepto||'')}" class="celda-input" style="display:none;"></td>
+        <td class="col-forma">${esc(e.forma_pago||'—')}</td>
         <td><span id="ec_montotxt_${e.id}">${money(e.monto)}</span>
            <input id="ec_monto_${e.id}" type="number" value="${e.monto}" class="celda-input" style="max-width:80px;display:none;"></td>
         <td style="white-space:nowrap;">${e.no_se_toca ? "" : `
