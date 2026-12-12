@@ -10,6 +10,7 @@ from datetime import datetime, date, timedelta, timezone
 from openpyxl import Workbook
 import os
 import re, bisect, io, time, hmac, math
+from types import SimpleNamespace
 
 from database import get_db, engine, Base
 import models
@@ -4651,13 +4652,11 @@ def crear_egreso(e: EgresoIn, user = Depends(usuario_actual), db: Session = Depe
 @app.get("/api/egresos/dia")
 def egresos_dia(user = Depends(usuario_actual), db: Session = Depends(get_db)):
     ini, fin = _rango_dia(hoy_argentina())
-    q = db.query(models.Egreso).filter(models.Egreso.fecha >= ini, models.Egreso.fecha < fin)
-    if not es_dueno(user):
-        q = q.filter(_no_privado(models.Egreso.privado))
-    es = q.order_by(models.Egreso.id.desc()).all()
+    es = egresos_para(db, user, db.query(models.Egreso).filter(
+        models.Egreso.fecha >= ini, models.Egreso.fecha < fin))[::-1]
     return [{"id": e.id, "hora": hora_argentina(e.fecha).strftime("%H:%M"), "tipo": e.tipo, "concepto": e.concepto,
              "monto": e.monto, "forma_pago": e.forma_pago, "privado": bool(e.privado),
-             "numero": e.numero} for e in es]
+             "numero": e.numero, "resumen": bool(getattr(e, "resumen", False))} for e in es]
 
 @app.put("/api/egresos/{egreso_id}")
 def editar_egreso(egreso_id: int, cambios: EgresoEdit, user = Depends(usuario_actual), db: Session = Depends(get_db)):
@@ -4985,6 +4984,28 @@ def aplicar_senas(comp_id: int, _ = Depends(usuario_actual), db: Session = Depen
     return {"ok": True, "aplicadas": aplicadas, "total": total,
             "saldo": estado_comprobante(db, comp)["saldo"]}
 
+def egresos_para(db, user, q):
+    """Los egresos de una consulta como los ve quien pregunta.
+
+    Al empleado los privados le llegan juntos, uno por forma de pago y como
+    "Sueldo", sin concepto ni número: la plata salió del cajón y su arqueo tiene
+    que contarla, pero qué fue no es asunto suyo. Uno negativo (plata que vuelve)
+    se junta aparte, que sumado a otro se taparían.
+    """
+    todos = q.all()
+    if es_dueno(user): return todos
+    propios = [e for e in todos if not e.privado]
+    grupos = {}
+    for e in todos:
+        if e.privado and e.monto:
+            grupos.setdefault((e.forma_pago, e.monto > 0), []).append(e)
+    juntos = [SimpleNamespace(id=f"privado-{forma}-{int(pos)}", numero=None, tipo=TIPO_SUELDO_DEFECTO,
+                              concepto=None, forma_pago=forma, monto=sum(e.monto for e in es),
+                              fecha=max(e.fecha for e in es), privado=False, depilacion=False,
+                              sesion_id=None, resumen=True)
+              for (forma, pos), es in grupos.items()]
+    return sorted(propios + juntos, key=lambda e: e.fecha)
+
 @app.get("/api/caja/dia")
 def caja_dia(fecha: str | None = None, user = Depends(usuario_actual), db: Session = Depends(get_db)):
     d = date.fromisoformat(fecha) if fecha else hoy_argentina()
@@ -4996,13 +5017,8 @@ def caja_dia(fecha: str | None = None, user = Depends(usuario_actual), db: Sessi
         raise HTTPException(403, "Solo se puede ver la caja de hoy")
     ini, fin = _rango_dia(d)
     pagos, senas = plata_que_entro(db, ini, fin)
-    q_eg = db.query(models.Egreso).filter(models.Egreso.fecha >= ini, models.Egreso.fecha < fin)
-    # Los egresos privados se van de la caja del empleado ENTERA, no solo del
-    # detalle: si siguieran contando en el total, el número le diría que salió
-    # plata que no puede ver de dónde, que es peor que no mostrarlos.
-    if not es_dueno(user):
-        q_eg = q_eg.filter(_no_privado(models.Egreso.privado))
-    todos_eg = q_eg.all()
+    todos_eg = egresos_para(db, user, db.query(models.Egreso).filter(
+        models.Egreso.fecha >= ini, models.Egreso.fecha < fin))
     # Un egreso de monto NEGATIVO es plata que VUELVE al cajón: el ajuste de una
     # sesión de depilación que al corregirla resultó pagada de más. Va del lado
     # de los movimientos y no del de los egresos, que es lo que es; listado como
@@ -5076,7 +5092,8 @@ def caja_dia(fecha: str | None = None, user = Depends(usuario_actual), db: Sessi
                                  "hora": hora_argentina(e.fecha).strftime("%H:%M"), "tipo": e.tipo,
                                  "concepto": e.concepto, "monto": e.monto, "forma_pago": e.forma_pago,
                                  "privado": bool(e.privado), "depilacion": bool(e.depilacion),
-                                 "no_se_toca": _es_de_una_sesion(db, e)}
+                                 "resumen": bool(getattr(e, "resumen", False)),
+                                 "no_se_toca": True if getattr(e, "resumen", False) else _es_de_una_sesion(db, e)}
                                 for e in egresos]}
 
 @app.get("/api/caja/diario")

@@ -159,9 +159,12 @@ corresponde marcando el elemento con `data-dueno` o `data-empleado` y llamando a
 `ajustarPorRol()`; eso es para no mostrar lo que no sirve, **nunca** el control:
 el que frena de verdad es el backend, con `solo_dueno` o `es_dueno(user)`.
 
-**Los egresos privados no existen para el empleado.** El alquiler y los sueldos
-se anotan igual que todo, con `privado` puesto: no salen en su lista ni suman en
-los totales de su caja (ni en el desglose ni en el arqueo). Se marcan por la
+**El empleado no ve qué fue un egreso privado, pero sí que salió plata.** El
+alquiler y los sueldos se anotan igual que todo, con `privado` puesto. En su
+caja y en la lista de Facturar le llegan juntos, un renglón por forma de pago,
+como "Sueldo" y sin concepto ni número (`egresos_para()`), y cuentan en sus
+totales y en su arqueo: escondidos del todo, uno en efectivo le dejaba el
+arqueo pidiendo plata que ya no estaba en el cajón. Se marcan por la
 casilla al cargarlos o porque el tipo de egreso está marcado privado, que además
 lo saca del desplegable de facturar. Un egreso que cargó el empleado **nunca** es
 privado, aunque tipee un nombre de tipo reservado: esconderle lo que él mismo
@@ -832,6 +835,7 @@ pytest tests/test_reparto.py         # que el reparto de depilación cuente la s
 pytest tests/test_sueldos_valores.py # valor hora de cada una, comisión de cada servicio y los códigos
 pytest tests/test_sueldos_horario.py # el horario en tandas y la duración de cada trabajo
 pytest tests/test_sueldos_pagos.py   # pagar hasta un día, mixto, adelantos y productos
+pytest tests/test_caja_privados.py   # lo que el empleado ve de los egresos privados en su caja
 pytest tests/test_pwa.py             # que la app instalable guarde lo justo y cambie de versión
 node --test "tests/escpos/**/*.test.js"   # el papel, byte a byte contra los golden
 ```
