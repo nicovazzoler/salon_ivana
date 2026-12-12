@@ -38,7 +38,7 @@ $("#btnGuardarEgreso").onclick=async()=>{
   $("#egTipo").value=""; $("#egConcepto").value=""; $("#egMonto").value="";
   toast(fecha ? `Egreso registrado con fecha ${fecha.split("-").reverse().slice(0,2).join("/")}`
               : "Egreso registrado");
-  avisoEgresoPrivado(); cargarEgresosHoy();
+  cargarEgresosHoy();
 };
 
 /* El casillero de la fecha se marca cuando tiene algo puesto, para que no quede
@@ -50,22 +50,6 @@ if($("#egOtroDiaBox")){
   $("#egBtnHoy").onclick = () => { campo.value = ""; caja.open = false; pintar(); };
 }
 
-/* Un egreso privado en EFECTIVO le deja el arqueo mal al empleado: la plata sale
-   del cajón y él no ve el egreso. No se prohíbe, pero tiene que estar dicho
-   antes de guardarlo. Sale del TIPO, así que se recalcula al tocar el tipo o la
-   forma de pago; TIPOS_PRIVADOS llega vacío para el empleado. */
-function avisoEgresoPrivado(){
-  const caja = $("#egAvisoPrivado");
-  if(!caja) return;
-  const privado = TIPOS_PRIVADOS.has(($("#egTipo").value||"").trim().toLowerCase());
-  const efectivo = ($("#egPago").value || "").toLowerCase() === "efectivo";
-  caja.style.display = (privado && efectivo) ? "" : "none";
-  if(privado && efectivo)
-    caja.textContent = "Sale plata del cajón y el empleado no lo va a ver: al cerrar, "
-                     + "su arqueo le va a dar de más por este monto.";
-}
-$("#egPago").addEventListener("change", avisoEgresoPrivado);
-$("#egTipo").addEventListener("input", avisoEgresoPrivado);
 
 async function cargarEgresosHoy(){
   const es=await (await authFetch("/api/egresos/dia")).json();
@@ -86,12 +70,13 @@ async function cargarEgresosHoy(){
     // La dueña ve los suyos mezclados con los del local: sin la marca no hay
     // forma de saber cuál de los de hoy es el que el empleado no está viendo.
     const marca = e.privado ? '<span class="privado" title="El empleado no ve este egreso">privado</span>' : '';
+    // Los privados le llegan al empleado juntos y no se tocan: no son suyos
     row.innerHTML=`
       <span class="hora">${e.numero ? "#"+e.numero+" · " : ""}${e.hora}</span>
       <span class="que"><b>${e.tipo}</b>${marca}${detalle?' <span class="det">'+detalle+'</span>':''}</span>
       <span class="monto">−${fmt(e.monto)}</span>
-      <button class="quitar" title="Anular este egreso" aria-label="Anular este egreso">${icono("cruz")}</button>`;
-    row.querySelector(".quitar").onclick=async()=>{
+      ${e.resumen ? "<span></span>" : `<button class="quitar" title="Anular este egreso" aria-label="Anular este egreso">${icono("cruz")}</button>`}`;
+    if(!e.resumen) row.querySelector(".quitar").onclick=async()=>{
       if(!await preguntar({ titulo: `¿Anular el egreso de ${fmt(e.monto)}?`, texto: e.tipo || "", si: "Anular", peligro: true })) return;
       const r=await authFetch("/api/egresos/"+e.id,{method:"DELETE"});
       if(!r.ok){ toast("No se pudo"); return; }
@@ -112,7 +97,7 @@ async function init(){
   pintarRail();
   renderCategorias(); restaurarBorrador(); pintarOtroDia(); renderTicket(); mostrarBotones();
   cargarSenas(false);
-  cargarEgresosHoy(); avisoEgresoPrivado();
+  cargarEgresosHoy();
   const deLaFicha=sessionStorage.getItem("facturar_cliente");
   sessionStorage.removeItem("facturar_cliente");
   if(deLaFicha){
@@ -191,7 +176,6 @@ function ponerLapiz(selCampo, cualLista){
     if(!hubo) return;
     await cargarListas();
     renderTicket();              // el descuento puede haber cambiado el total
-    avisoEgresoPrivado();        // y un tipo puede haber pasado a privado
   }));
 }
 

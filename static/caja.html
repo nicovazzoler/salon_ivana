@@ -311,7 +311,7 @@ async function cargarDia(){
         <td>${e.hora}${marca}</td>
         <td class="col-tipo"><span id="ec_tipotxt_${e.id}">${esc(e.tipo||'—')}</span>
            <input id="ec_tipo_${e.id}" value="${esc(e.tipo||'')}" class="celda-input" style="display:none;"></td>
-        <td class="col-conc"><span id="ec_conctxt_${e.id}">${esc(e.concepto||'—')}</span>
+        <td class="col-conc"><span id="ec_conctxt_${e.id}">${esc(e.concepto||(e.resumen ? e.forma_pago : '')||'—')}</span>
            <input id="ec_conc_${e.id}" value="${esc(e.concepto||'')}" class="celda-input" style="display:none;"></td>
         <td><span id="ec_montotxt_${e.id}">${money(e.monto)}</span>
            <input id="ec_monto_${e.id}" type="number" value="${e.monto}" class="celda-input" style="max-width:80px;display:none;"></td>
