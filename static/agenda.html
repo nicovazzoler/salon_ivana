@@ -104,8 +104,8 @@
   .reng .hora{ font-family:var(--font-display); font-weight:var(--fw-black);
                font-variant-numeric:tabular-nums; color:var(--acento); }
   .reng .quien{ min-width:0; }
-  .reng .quien b{ margin-right:6px; }
-  .reng .quien a{ font-size:var(--fs-xs); color:var(--acento); }
+  .reng .quien b{ margin-right:2px; }
+  .reng .quien a{ font-size:var(--fs-xs); color:var(--acento); margin-left:2px; white-space:nowrap; }
   .reng .quien i{ font-style:normal; color:var(--text-tenue); }
   .reng .quien small{ display:block; font-size:var(--fs-xs); color:var(--text-tenue); }
   .reng .atiende{ font-size:var(--fs-sm); color:var(--text-tenue); white-space:nowrap; }
@@ -956,9 +956,8 @@ function pintarLista(turnos, cont){
         <div class="reng" data-id="${t.id}">
           <span class="hora">${t.hora}</span>
           <span class="quien">
-            <b>${esc(titulo(t.cliente))}</b>${t.cliente_id
+            <b>${esc(titulo(t.cliente))}</b> <i>${esc(cap(t.servicio || ""))}</i> ${t.cliente_id
               ? `<a href="/cuenta?id=${t.cliente_id}">ver cuenta</a>` : ""}
-            <i>${esc(cap(t.servicio || ""))}</i>
             ${t.notas ? `<small>${esc(t.notas)}</small>` : ""}
           </span>
           <span class="atiende">${t.peluquero ? "✂ " + esc(titulo(t.peluquero)) : ""}</span>
