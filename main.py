@@ -4810,7 +4810,7 @@ def _sena_json(s, nombre=None, usado: int = 0, estuvo_en: list | None = None):
             "fecha": hora_argentina(s.fecha).strftime("%d/%m/%Y"),
             "hora": hora_argentina(s.fecha).strftime("%H:%M"),
             "monto": s.monto, "forma_pago": s.forma_pago, "alias": s.alias,
-            "negocio": s.negocio or "depi",
+            "negocio": s.negocio or "depi", "con_descuento": bool(s.con_descuento),
             "notas": s.notas, "usada": s.comprobante_id is not None,
             "comprobante_id": s.comprobante_id,
             # El número del ticket, no su id: el id no está escrito en ningún papel.

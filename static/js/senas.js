@@ -14,7 +14,7 @@ const valorSena = s => s.valor || 0;
 const valorSenaEfectivo = s => s.valor_efectivo || 0;
 /* Lo que se le dijo a la clienta: la de peluquería en efectivo se dice en
    efectivo, como el precio de un producto; las otras, en transferencia. */
-const enEfectivoSena = s => s.negocio === "pelu" && s.valor_total !== s.monto;
+const enEfectivoSena = s => s.negocio === "pelu" && s.con_descuento && s.forma_pago === "Efectivo";
 const dichoSena = s => enEfectivoSena(s) ? valorSenaEfectivo(s) : valorSena(s);
 
 let _FORMAS_SENA = null;
