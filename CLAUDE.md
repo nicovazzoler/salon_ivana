@@ -199,18 +199,18 @@ ningún total; los reportes las cuentan en su propio renglón; y el comprobante
 anulado tiene su filtro "Anulados" en Historial, tachado y con quién, cuándo y
 por qué —uno que estaba a cuenta no tenía cobros y no quedaba a la vista en
 ningún lado—. Su detalle se pide con `?anulado=true`: sin la bandera sigue siendo
-404, que es lo que necesitan el papel y Facturar. Un cobro anulado de un ticket
-que SIGUE vigente también va en su detalle (`pagos_anulados`, con quién y por
-qué): si no, el ticket queda "Pendiente" sin que nada diga por qué.
+404, que es lo que necesitan el papel y Facturar. Van por la fecha
+**original** y no por la de la anulación: si contaran el día en que se anularon,
+la caja de hoy mostraría el descuento de una venta de la semana pasada y ninguno
+de los dos días cerraría solo. Un cobro anulado de un ticket que SIGUE vigente
+también va en su detalle (`pagos_anulados`, con quién y por qué): si no, el
+ticket queda "Pendiente" sin que nada diga por qué.
 
 **El "Anular" de un cobro en Caja pregunta qué se anula**: el ticket entero o
 solo el cobro, sin nada elegido, y la opción del cobro dice la deuda que queda.
 Anulaban el cobro queriendo anular la venta, y el ticket quedaba debiendo todo
 (N-00913, $206.000). El que salda una deuda vieja (`del_servicio` falso) solo
-ofrece el cobro: la venta es de otro día. Van por la fecha
-**original** y no por la de la anulación: si contaran el día en que se anularon,
-la caja de hoy mostraría el descuento de una venta de la semana pasada y ninguno
-de los dos días cerraría solo.
+ofrece el cobro: la venta es de otro día.
 
 **La depilación es otro negocio, no otra categoría.** Tiene su pantalla, su
 facturación, su historial y su cierre del día, y nada de eso se mezcla con
