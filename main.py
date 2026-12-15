@@ -4115,10 +4115,13 @@ def ver_comprobante(comp_id: int, anulado: bool = False, _ = Depends(usuario_act
                                   else p.saldado if comp.forma_pago != "efectivo"
                                   else valor_en_transferencia(p.monto, senas_de[p.sena_id]))}
                   for p in pagos],
-        # Lo que se había cobrado antes de anularlo, para el detalle del historial
-        "pagos_anulados": [] if comp.activo else [
+        # Los cobros anulados: los de un ticket anulado y los que se anularon
+        # sueltos, que dejan al ticket debiendo y si no, no se ve por qué.
+        "pagos_anulados": [
             {"fecha": p.fecha.isoformat(), "monto": p.monto, "forma_pago": p.forma_pago, "alias": p.alias,
-             "es_sena": p.sena_id is not None}
+             "es_sena": p.sena_id is not None, "anulado_por": p.anulado_por,
+             "anulado_motivo": p.anulado_motivo,
+             "anulado_en": p.anulado_en.isoformat() if p.anulado_en else None}
             for p in db.query(models.Pago).filter(models.Pago.comprobante_id == comp.id,
                                                   models.Pago.anulado == True).order_by(models.Pago.fecha)],
         **estado_comprobante(db, comp), **_anulacion(comp)}
@@ -4756,7 +4759,10 @@ def _pago_detalle(p):
             ref += f" · {comp.cliente_nombre}"
     return {"id": p.id, "hora": hora_argentina(p.fecha).strftime("%H:%M"), "total": p.monto,
             "forma_pago": p.forma_pago, "alias": p.alias, "ref": ref,
-            "comprobante_id": comp.id if comp else None}
+            "comprobante_id": comp.id if comp else None,
+            # Un cobro de otro día salda una deuda: la venta no se anula desde ese cobro.
+            "del_servicio": bool(comp and comp.tipo == "ticket" and
+                                 hora_argentina(p.fecha).date() == hora_argentina(comp.fecha).date())}
 
 
 # ---------- señas ----------

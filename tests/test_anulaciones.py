@@ -503,3 +503,25 @@ def test_el_detalle_de_un_anulado_se_pide_a_proposito(db, como):
     d = api.get(f"/api/comprobantes/{p.comprobante_id}?anulado=true").json()
     assert d["estado"] == "anulado" and d["pagos"] == []
     assert [(x["monto"], x["forma_pago"]) for x in d["pagos_anulados"]] == [(5000, "Efectivo")]
+
+
+def test_un_cobro_anulado_suelto_se_ve_en_el_detalle_del_ticket(db, como):
+    # El ticket sigue vigente y debiendo: el detalle dice qué cobro se anuló, quién y por qué
+    p = un_cobro(db)
+    api = como(EMPLEADO)
+    assert api.delete(f"/api/pagos/{p.id}?motivo=Se cargó mal").status_code == 200
+
+    d = api.get(f"/api/comprobantes/{p.comprobante_id}").json()
+    assert d["pagos"] == [] and d["saldo"] == 5000
+    assert [(x["monto"], x["anulado_por"], x["anulado_motivo"]) for x in d["pagos_anulados"]] == \
+           [(5000, "sofi", "Se cargó mal")]
+
+
+def test_la_caja_dice_si_el_cobro_es_del_dia_de_la_venta(db, como):
+    # Del mismo día se ofrece anular el ticket; el que salda una deuda vieja, solo el cobro
+    del_dia = un_cobro(db)
+    vieja = un_cobro(db, cuando=ahora() - timedelta(days=3))
+    vieja.fecha = ahora()
+    db.commit()
+    filas = {v["id"]: v["del_servicio"] for v in como(DUENO).get("/api/caja/dia").json()["ventas_detalle"]}
+    assert filas == {del_dia.id: True, vieja.id: False}

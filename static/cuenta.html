@@ -475,6 +475,7 @@ function renderComprobantes(){
             return `<div class="fila" style="justify-content:space-between;color:var(--text-tenue);"><span>✓ ${f} · ${p.forma_pago}${p.alias?' ('+p.alias+')':''}${extra}</span><span>${fmt(p.monto)}</span></div>`;
           }).join("")
         : (q.senaT > 0 ? '<div class="muted">Lo cubrió la seña que ya había dejado.</div>'
+                       : (d.pagos_anulados || []).some(p => !p.es_sena) ? ''
                        : '<div class="muted">Sin pagos todavía.</div>');
       const filaPendiente = d.saldo > 0
         ? `<div class="fila fila-desc"><span>Pendiente</span><span>${fmt(d.saldo)}</span></div>` : "";
@@ -500,7 +501,7 @@ function renderComprobantes(){
           ${lineas}${extra}${filasCuenta}
           <div class="fila fila-total"><span>Total</span><span>${fmt(q.total)}</span></div>
           <div style="font-weight:700;margin:10px 0 6px;">Pagos</div>
-          ${pagos}${filaPendiente}
+          ${pagos}${cobrosAnuladosHTML(d.pagos_anulados)}${filaPendiente}
           <div class="quien-atendio"></div>`;
         // Solo en tickets: un presupuesto no es trabajo hecho, así que no hay
         // comisión que atribuirle a nadie.

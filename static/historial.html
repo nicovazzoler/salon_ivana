@@ -471,6 +471,7 @@ function crearFila(comp){
           }).join("")
         : (d.tipo!=="ticket" ? ''
            : q.senaT > 0 ? '<div class="muted">Lo cubrió la seña que ya había dejado.</div>'
+           : (d.pagos_anulados || []).some(p => !p.es_sena) ? ''
            : '<div class="muted">Sin pagos.</div>');
       const filaPendiente = d.saldo > 0 && !anulado
         ? `<div class="fila fila-desc"><span>Pendiente</span><span>${fmt(d.saldo)}</span></div>` : "";
@@ -505,7 +506,7 @@ function crearFila(comp){
         ${totales}
         ${anulado
           ? (d.tipo==="ticket" ? `<div style="font-weight:700;margin:10px 0 6px;">Se había cobrado</div>${cobradosAntes}` : "")
-          : `${d.tipo==="ticket"?`<div style="font-weight:700;margin:10px 0 6px;">Pagos</div>${pagos}${filaPendiente}`:''}
+          : `${d.tipo==="ticket"?`<div style="font-weight:700;margin:10px 0 6px;">Pagos</div>${pagos}${cobrosAnuladosHTML(d.pagos_anulados)}${filaPendiente}`:''}
         ${d.tipo==="ticket"?`<div class="quien-atendio"></div>`:''}
         <a class="btnAbonar" href="/ticket?id=${d.id}" style="margin-top:10px;">${icono("impresora")} Imprimir</a>`}`;
       // Acá se completa quién atendió: es la única pantalla donde aparece un
