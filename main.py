@@ -527,8 +527,8 @@ class FondoIn(BaseModel):
 class NombreIn(BaseModel):
     nombre: str
 class SenaIn(BaseModel):
-    # `valor` es de cuánto es la seña y es lo que entra: en efectivo no tiene
-    # descuento. `monto` queda para la API vieja.
+    # `monto` es la plata que entra. `valor` es lo que vale en la lista de
+    # transferencia y, en una de peluquería en efectivo, entra el 10% menos.
     cliente_id: int; monto: int | None = None; valor: int | None = None
     forma_pago: str = "Efectivo"; alias: str | None = None; notas: str | None = None
     negocio: str = "depi"                 # "pelu" o "depi"
@@ -4851,9 +4851,9 @@ def crear_sena(datos: SenaIn, user = Depends(usuario_actual), db: Session = Depe
     if datos.negocio not in ("pelu", "depi"):
         raise HTTPException(400, "Decí si la seña es de peluquería o de depilación")
     # En peluquería la seña en efectivo lleva el 10%, como todo lo que se paga en
-    # efectivo: `valor` es lo que vale y entra el 10% menos. En depilación entra entera.
-    con_descuento = datos.negocio == "pelu" and forma == "Efectivo" and datos.valor is not None
-    if con_descuento: monto = (datos.valor * 9 + 5) // 10
+    # efectivo: vale en transferencia el 10% más de lo que entra. En depilación, a la par.
+    con_descuento = datos.negocio == "pelu" and forma == "Efectivo"
+    if con_descuento and datos.valor is not None: monto = (datos.valor * 9 + 5) // 10
     s = models.Sena(numero=siguiente_numero_sena(db), cliente_id=cli.id, monto=monto,
                     forma_pago=forma, negocio=datos.negocio, con_descuento=con_descuento,
                     alias=(datos.alias or "").strip() or None,

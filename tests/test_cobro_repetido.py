@@ -426,11 +426,13 @@ def test_la_lista_de_senas_se_parte_por_negocio(db, api):
     assert api.post("/api/senas", json={"cliente_id": cli.id, "valor": 5000, "negocio": "otro"}).status_code == 400
 
 
+@pytest.mark.parametrize("dice", [{"monto": 9000}, {"valor": 10000}])
 @pytest.mark.parametrize("forma_ticket,cobra", [("efectivo", ("Efectivo", 9000)), ("transfer", ("Transferencia", 10000))])
-def test_la_sena_de_peluqueria_en_efectivo_lleva_el_10(db, api, forma_ticket, cobra):
+def test_la_sena_de_peluqueria_en_efectivo_lleva_el_10(db, api, forma_ticket, cobra, dice):
     item, cli = un_item(db), una_clienta(db)
-    s = api.post("/api/senas", json={"cliente_id": cli.id, "valor": 10000, "negocio": "pelu",
-                                     "forma_pago": "Efectivo"}).json()
+    # Se escribe lo que entra (como el precio de efectivo de un producto) o lo que vale.
+    s = api.post("/api/senas", json={"cliente_id": cli.id, "negocio": "pelu",
+                                     "forma_pago": "Efectivo", **dice}).json()
     # Vale $10.000 y entran $9.000, como cualquier cosa pagada en efectivo en peluquería.
     assert (s["monto"], s["valor"], s["valor_efectivo"]) == (9000, 10000, 9000)
     r = api.post("/api/comprobantes", json=ticket(item, cli, forma_pago=forma_ticket,

@@ -550,11 +550,11 @@ y después se lo descontaría del que sí.
 son $5.000 en el cajón y en el ticket se resta tal cual, a la par de la lista de
 transferencia; el 10% es solo del resto que se paga en efectivo en el
 mostrador. **La de peluquería en efectivo sí lo tiene**, como todo lo que se paga
-en efectivo en peluquería: una seña de $50.000 cobra $45.000 y lleva
-`con_descuento`, así que vale $50.000 contra la lista de transferencia y $45.000
-contra la de efectivo —la clienta termina pagando lo mismo que si hubiera pagado
-todo junto en efectivo—. Lo decide `crear_sena()`, y el botón del formulario lo
-dice: "Cobrar $45.000 en efectivo". Las señas de depilación en efectivo de antes
+en efectivo en peluquería, y se carga como el precio de un producto: se escribe
+lo que entra. Una seña de $45.000 en efectivo lleva `con_descuento`, así que vale
+$45.000 contra la lista de efectivo y $50.000 contra la de transferencia —la
+clienta termina pagando lo mismo que si hubiera pagado todo junto en efectivo—.
+Lo decide `crear_sena()`, que con `valor` en vez de `monto` hace la cuenta al revés. Las señas de depilación en efectivo de antes
 también se cobraban con el 10% menos: llevan `con_descuento`, puesto UNA vez por
 migración, y siguen valiendo lo que se le dijo a la clienta (`lista_de_sena()`). Al facturarle, se aplican todas las que tenga libres y cada una deja un
 abono con `sena_id`. **Ese abono no es plata del día**: ya entró. Por eso
@@ -610,12 +610,12 @@ en `escpos.js`, uno solo para las dos pantallas, y `_monto_tarjeta()` en
 `main.py` lo repite para ordenar por monto: con otro número, el orden manda al
 fondo de la lista un ticket que la lista misma muestra entero.
 
-**Y lo que se MUESTRA de una seña es siempre el valor de la lista de
-transferencia**, no la plata que entró al cajón: es el número que se le dijo al
-tomarla y el que después tapa. Vale para el cartel de "tiene $X de seña" de
-Facturar y de Depilación, para la lista de las libres y para la ficha de la
-clienta, que al lado aclara lo que entró. Sale de `valorSena()` en `senas.js`,
-uno solo para las tres pantallas. Con el número del cajón, una seña de $5.000
+**Y lo que se MUESTRA de una seña es el número que se le dijo al tomarla**
+(`dichoSena()` en `senas.js`): la de peluquería en efectivo, en efectivo, y la
+ficha aclara al lado lo que vale por transferencia; las demás, en la lista de
+transferencia, aclarando lo que entró. Vale para el cartel de "tiene $X de seña"
+y para la ficha. Las cuentas usan `valorSena()` y `valorSenaEfectivo()`, cada una
+contra su lista. Con el número del cajón, una seña de depilación de $5.000
 pagada en efectivo avisaba $4.500: menos de lo que esa seña iba a tapar.
 
 **La comisión sale de lo que la clienta terminó pagando por ESE trabajo.**
