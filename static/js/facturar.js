@@ -1096,7 +1096,7 @@ async function cargarSenas(avisar){
   if(id !== clienteIdSel) return;               // eligieron a otra mientras llegaba
   SENAS = libres;
   if(avisar && SENAS.length)
-    toast(`${cliInput.value.trim()} tiene ${fmt(SENAS.reduce((a,s)=>a+valorSena(s),0))} de seña`);
+    toast(`${cliInput.value.trim()} tiene ${fmt(SENAS.reduce((a,s)=>a+dichoSena(s),0))} de seña`);
   actualizarTotales();
 }
 

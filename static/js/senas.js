@@ -12,6 +12,10 @@ const _plataSena = n => "$" + (n || 0).toLocaleString("es-AR");
    se le dijo) y en la de efectivo. Los calcula el backend, el mismo que la aplica. */
 const valorSena = s => s.valor || 0;
 const valorSenaEfectivo = s => s.valor_efectivo || 0;
+/* Lo que se le dijo a la clienta: la de peluquería en efectivo se dice en
+   efectivo, como el precio de un producto; las otras, en transferencia. */
+const enEfectivoSena = s => s.negocio === "pelu" && s.con_descuento && s.forma_pago === "Efectivo";
+const dichoSena = s => enEfectivoSena(s) ? valorSenaEfectivo(s) : valorSena(s);
 
 let _FORMAS_SENA = null;
 async function formasParaSena(){
@@ -69,13 +73,10 @@ function panelSena(clienteId, nombre, alGuardar, negocio){
 
   let elegidoNegocio = negocio || null;
   const valor = () => aPesos(pan.querySelector(".sMonto").value);
-  // El botón dice cuánto se cobra: la de peluquería en efectivo lleva el 10%
-  // (la misma cuenta que crear_sena); la de depilación entra entera.
   function pintarBoton(){
     const v = valor(), forma = pan.querySelector(".sForma").value;
-    const conDesc = elegidoNegocio === "pelu" && forma === "Efectivo" && v > 0;
-    pan.querySelector(".sGuardar").textContent = conDesc
-      ? `Cobrar ${_plataSena(Math.floor((v * 9 + 5) / 10))} en efectivo` : "Tomar la seña";
+    pan.querySelector(".sGuardar").textContent = v > 0
+      ? `Cobrar ${_plataSena(v)}${forma === "Efectivo" ? " en efectivo" : ""}` : "Tomar la seña";
   }
   pan.querySelector(".sMonto").addEventListener("input", pintarBoton);
   pan.querySelector(".sForma").addEventListener("change", pintarBoton);
@@ -136,10 +137,10 @@ function panelSena(clienteId, nombre, alGuardar, negocio){
         elegido = (await rc.json()).id;
       }
     }
-    // Se guarda lo que ENTRÓ, no el valor: de eso depende el arqueo. Lo que
-    // vale contra una factura lo calcula el backend al aplicarla.
+    // Se escribe lo que ENTRA, como el precio de efectivo de un producto. Lo que
+    // vale en transferencia lo calcula el backend.
     const r = await authFetch("/api/senas", {method:"POST", headers:{"Content-Type":"application/json"},
-      body: JSON.stringify({cliente_id: elegido, valor: v, negocio: elegidoNegocio,
+      body: JSON.stringify({cliente_id: elegido, monto: v, negocio: elegidoNegocio,
                             forma_pago: pan.querySelector(".sForma").value})});
     if(!r.ok){ toast((await r.json().catch(()=>({}))).detail || "No se pudo"); return; }
     const s = await r.json();
@@ -147,7 +148,7 @@ function panelSena(clienteId, nombre, alGuardar, negocio){
     if(alGuardar) alGuardar(s);
     // El papel es opcional: la seña ya quedó registrada. Se ofrece acá y no se
     // imprime solo porque casi siempre alcanza con que esté anotada.
-    if(await confirmar(`Seña de ${_plataSena(s.valor_total)} anotada.\n\n¿Le imprimimos el recibo?`, { si: "Imprimir", no: "No" }))
+    if(await confirmar(`Seña de ${_plataSena(s.monto)} anotada.\n\n¿Le imprimimos el recibo?`, { si: "Imprimir", no: "No" }))
       location.href = `/ticket?tipo=sena&id=${s.id}`;
   };
   pan.querySelector(".sMonto").addEventListener("keydown", e => {
@@ -174,18 +175,20 @@ function pintarSenas(cont, senas, alAnular, todas){
   const visibles = todas ? senas : senas.slice(0, _TOPE_SENAS);
   cont.innerHTML = "";
   visibles.forEach(s => {
+    const enEfvo = enEfectivoSena(s);
+    const aclara = s.valor_total === s.monto ? ""
+      : enEfvo ? ` (vale ${_plataSena(s.valor_total)} por transferencia)` : ` (entraron ${_plataSena(s.monto)})`;
     const fila = document.createElement("div");
     fila.className = "sena-fila" + (s.usada ? " usada" : "") + (s.anulada ? " anulada" : "");
     fila.innerHTML = `
       <div>
-        <b>${_plataSena(s.valor_total)}</b>
-        <span class="det">N-${String(s.numero || 0).padStart(5,"0")} · ${NEGOCIOS_SENA[s.negocio] || ""} · ${s.fecha} · ${_escSena(s.forma_pago || "")}${
-          s.valor_total !== s.monto ? ` (entraron ${_plataSena(s.monto)})` : ""}${
+        <b>${_plataSena(enEfvo ? s.monto : s.valor_total)}</b>
+        <span class="det">N-${String(s.numero || 0).padStart(5,"0")} · ${NEGOCIOS_SENA[s.negocio] || ""} · ${s.fecha} · ${_escSena(s.forma_pago || "")}${aclara}${
           s.notas ? " · " + _escSena(s.notas) : ""}</span>
       </div>
       <span class="estado">${s.anulada ? "devuelta"
         : s.usada ? `usada en N-${String(s.comprobante_numero || 0).padStart(5,"0")}`
-        : s.parcial ? `le quedan ${_plataSena(s.valor)} a favor`
+        : s.parcial ? `le quedan ${_plataSena(dichoSena(s))} a favor`
         : "a favor"}${
         (s.estuvo_en || []).length ? ` · estuvo en ${s.estuvo_en.join(", ")}, anulado` : ""}</span>`;
     const imp = document.createElement("a");
