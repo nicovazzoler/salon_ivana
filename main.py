@@ -4113,7 +4113,7 @@ def ver_comprobante(comp_id: int, anulado: bool = False, _ = Depends(usuario_act
                    # Lo que esa seña tapó, en la lista de transferencia, para el papel.
                    "sena_valor": (None if p.sena_id is None
                                   else p.saldado if comp.forma_pago != "efectivo"
-                                  else valor_en_transferencia(p.monto, lista_de_sena(senas_de[p.sena_id])))}
+                                  else valor_en_transferencia(p.monto, senas_de[p.sena_id]))}
                   for p in pagos],
         # Lo que se había cobrado antes de anularlo, para el detalle del historial
         "pagos_anulados": [] if comp.activo else [
@@ -4766,10 +4766,13 @@ def lista_de_sena(sena) -> str:
     vale como efectivo; cualquier otra, a la par de la de transferencia."""
     return "Efectivo" if sena.forma_pago == "Efectivo" and sena.con_descuento else "Transferencia"
 
-def valor_en_transferencia(plata: int, forma: str | None) -> int:
-    """Lo que vale plata de una seña en la lista de transferencia: en efectivo
-    entró el 10% menos. Al peso, que redondeando a $100 tapaba más de lo dicho."""
-    return (plata * 20 + 9) // 18 if forma == "Efectivo" else plata
+def valor_en_transferencia(plata: int, sena) -> int:
+    """Lo que vale plata de una seña en la lista de transferencia. La de efectivo
+    vale entera lo que valdría un producto de ese precio (`calcular_transfer`), y
+    una parte suya, su proporción: redondear cada parte regalaría el redondeo dos veces."""
+    if lista_de_sena(sena) != "Efectivo" or not sena.monto: return plata
+    total = calcular_transfer(sena.monto)
+    return (plata * total + sena.monto // 2) // sena.monto
 
 def valor_en_efectivo(plata: int, forma: str | None) -> int:
     """Lo que vale plata de una seña contra una cuenta en la lista de efectivo."""
@@ -4816,9 +4819,9 @@ def _sena_json(s, nombre=None, usado: int = 0, estuvo_en: list | None = None):
             "usuario": s.usuario,
             # Lo que se le dijo al tomarla, lo que ya se usó y lo que le queda:
             # las pantallas y el papel muestran estos, sin hacer la cuenta.
-            "valor_total": valor_en_transferencia(s.monto, lista_de_sena(s)),
+            "valor_total": valor_en_transferencia(s.monto, s),
             "usado": usado, "libre": libre,
-            "valor": valor_en_transferencia(libre, lista_de_sena(s)),
+            "valor": valor_en_transferencia(libre, s),
             "valor_efectivo": valor_en_efectivo(libre, lista_de_sena(s)),
             "parcial": bool(usado) and libre > 0,
             "estuvo_en": estuvo_en or []}
@@ -4926,7 +4929,7 @@ def sena_saldado(sena, comp, saldo: int, libre: int | None = None) -> tuple[int,
 
     El 10% es de la plata que entra en EFECTIVO, no del trabajo, así que lo que
     tapa sale de en qué lista está escrita cada cosa: efectivo contra cuenta en
-    transferencia tapa monto ÷ 0,9; transferencia contra efectivo, monto × 0,9.
+    transferencia tapa lo de `valor_en_transferencia`; transferencia contra efectivo, monto × 0,9.
     """
     libre = sena.monto if libre is None else libre
     forma = lista_de_sena(sena)
@@ -4935,7 +4938,8 @@ def sena_saldado(sena, comp, saldo: int, libre: int | None = None) -> tuple[int,
     if en_efectivo == cuenta_en_efectivo:
         bruto, plata_de = libre, (lambda tapa: tapa)
     elif en_efectivo:
-        bruto, plata_de = valor_en_transferencia(libre, forma), (lambda tapa: (tapa * 9 + 5) // 10)
+        total = calcular_transfer(sena.monto)
+        bruto, plata_de = valor_en_transferencia(libre, sena), (lambda tapa: -(-tapa * sena.monto // total))
     else:
         bruto, plata_de = valor_en_efectivo(libre, forma), (lambda tapa: (tapa * 20 + 9) // 18)
     if bruto <= saldo:

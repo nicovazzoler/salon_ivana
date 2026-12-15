@@ -552,8 +552,9 @@ transferencia; el 10% es solo del resto que se paga en efectivo en el
 mostrador. **La de peluquería en efectivo sí lo tiene**, como todo lo que se paga
 en efectivo en peluquería, y se carga como el precio de un producto: se escribe
 lo que entra. Una seña de $45.000 en efectivo lleva `con_descuento`, así que vale
-$45.000 contra la lista de efectivo y $50.000 contra la de transferencia —la
-clienta termina pagando lo mismo que si hubiera pagado todo junto en efectivo—.
+$45.000 contra la lista de efectivo y $50.000 contra la de transferencia: lo de
+un producto de $45.000, con el mismo redondeo a $100. Una parte suya vale su
+proporción de ese total, que redondear cada parte regalaría el redondeo dos veces.
 Lo decide `crear_sena()`, que con `valor` en vez de `monto` hace la cuenta al revés. Las señas de depilación en efectivo de antes
 también se cobraban con el 10% menos: llevan `con_descuento`, puesto UNA vez por
 migración, y siguen valiendo lo que se le dijo a la clienta (`lista_de_sena()`). Al facturarle, se aplican todas las que tenga libres y cada una deja un
@@ -572,8 +573,8 @@ y la seña entró antes:
 |---|---|---|
 | Cualquiera (sin descuento) | Transferencia | el monto, tal cual |
 | Cualquiera (sin descuento) | Efectivo | monto × 0,9 — la cuenta ya viene con el 10% sacado y esa plata entró sin descuento |
-| Efectivo con descuento (las viejas) | Transferencia | monto ÷ 0,9 |
-| Efectivo con descuento (las viejas) | Efectivo | el monto, tal cual |
+| Efectivo con descuento | Transferencia | `calcular_transfer(monto)`, como un producto |
+| Efectivo con descuento | Efectivo | el monto, tal cual |
 
 Las dos puntas se rompieron alguna vez. Sin la primera, señar $10.000 en
 efectivo y pagar el resto por transferencia salía $1.111 más caro que pagar todo
