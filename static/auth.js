@@ -371,17 +371,33 @@ async function pedirMotivo(titulo, { texto = "", si = "Anular", opciones = MOTIV
   return m.trim();
 }
 
+/* Los cobros anulados de un ticket que sigue vigente, para su detalle: un
+   "Pendiente" sin esto no dice por qué la venta quedó debiendo. */
+function cobrosAnuladosHTML(lista){
+  const e = t => String(t ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const dia = f => f ? new Date(f.endsWith("Z") ? f : f + "Z").toLocaleDateString("es-AR") : "";
+  return (lista || []).filter(p => !p.es_sena).map(p => `
+    <div class="fila cobro-anulado"><s>${dia(p.fecha)} · ${e(p.forma_pago)}${p.alias ? " (" + e(p.alias) + ")" : ""}</s>
+      <s>$${(p.monto || 0).toLocaleString("es-AR")}</s></div>
+    <div class="cobro-anulado-por">Anulado el ${dia(p.anulado_en)}${p.anulado_por ? " por " + e(p.anulado_por) : ""}${
+      p.anulado_motivo ? ": " + e(p.anulado_motivo) : ""}</div>`).join("");
+}
+
 /* Los carteles de la app, en lugar de confirm() y prompt() del navegador. Con
    pideTexto devuelve el texto o null; sin él, true o false. Las `opciones` se
-   tocan para no tipear en la tablet; `linea` pide un texto corto con `valor` puesto. */
+   tocan para no tipear en la tablet; `linea` pide un texto corto con `valor` puesto.
+   `elegir` ([{valor, titulo, texto, si}]) obliga a elegir un camino antes del botón,
+   que dice el suyo; entonces devuelve {eleccion, texto}. */
 function preguntar({ titulo, texto = "", si = "Aceptar", no = "Volver", peligro = false,
-                     pideTexto = false, opciones = [], linea = false, valor = "", minimo = 3 }){
+                     pideTexto = false, opciones = [], linea = false, valor = "", minimo = 3,
+                     elegir = [] }){
   return new Promise(resolver => {
     const fondo = document.createElement("div");
     fondo.className = "dlg-fondo";
     const entrada = linea ? '<input type="text">' : '<textarea rows="2" placeholder="¿Por qué?"></textarea>';
     fondo.innerHTML = `<div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dlgTitulo">
       <h3 id="dlgTitulo"></h3><p class="dlg-p"></p>
+      ${elegir.length ? '<div class="dlg-elegir"></div>' : ""}
       ${pideTexto ? `<div class="dlg-cuerpo"><div class="chips"></div>${entrada}</div>` : ""}
       <div class="dlg-acciones"><button type="button" class="b-out dlg-no"></button>
         <button type="button" class="dlg-si${peligro ? " peligro" : ""}"></button></div></div>`;
@@ -393,7 +409,30 @@ function preguntar({ titulo, texto = "", si = "Aceptar", no = "Volver", peligro 
     bSi.textContent = si;
     if(no === null) bNo.remove(); else bNo.textContent = no;   // null: es un aviso, no una pregunta
     const campo = fondo.querySelector("textarea, input");
-    const respuesta = () => campo ? campo.value.trim() : true;
+    let eleccion = null;
+    elegir.forEach(o => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.innerHTML = `<b></b><span></span>`;
+      b.querySelector("b").textContent = o.titulo;
+      // El texto puede marcar una parte en rojo con **así**, sin abrirle la puerta al HTML
+      const sp = b.querySelector("span");
+      String(o.texto || "").split("**").forEach((t, i) => {
+        if(i % 2){ const m = document.createElement("em"); m.textContent = t; sp.appendChild(m); }
+        else sp.appendChild(document.createTextNode(t));
+      });
+      b.onclick = () => {
+        eleccion = o.valor;
+        fondo.querySelectorAll(".dlg-elegir button").forEach(x => x.classList.toggle("on", x === b));
+        bSi.textContent = o.si || si;
+        habilitar();
+      };
+      fondo.querySelector(".dlg-elegir").appendChild(b);
+    });
+    const respuesta = () => {
+      const t = campo ? campo.value.trim() : true;
+      return elegir.length ? { eleccion, texto: t } : t;
+    };
     const nada = () => campo ? null : false;
     if(campo){
       campo.value = valor;
@@ -407,7 +446,9 @@ function preguntar({ titulo, texto = "", si = "Aceptar", no = "Volver", peligro 
       if(!opciones.length) chips.remove();
       campo.oninput = habilitar;
     }
-    function habilitar(){ bSi.disabled = !!campo && campo.value.trim().length < minimo; }
+    function habilitar(){
+      bSi.disabled = (!!campo && campo.value.trim().length < minimo) || (elegir.length > 0 && eleccion === null);
+    }
     function cerrar(v){ fondo.remove(); removeEventListener("keydown", tecla, true); resolver(v); }
     function tecla(e){
       if(e.key === "Escape"){ e.preventDefault(); cerrar(nada()); }

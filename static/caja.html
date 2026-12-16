@@ -273,6 +273,7 @@ async function cargarDia(){
   let html = "";
   if(d.ventas_detalle && d.ventas_detalle.length){
     html += '<b class="sub-titulo">Lo que entró</b><div class="tabla-scroll"><table style="margin-top:6px;"><thead><tr><th>Hora</th><th>Servicio</th><th>Pago</th><th>Monto</th><th></th></tr></thead><tbody>';
+    COBROS = new Map(d.ventas_detalle.map(v => [String(v.id), v]));
     d.ventas_detalle.forEach(v=>{
       const al=v.alias?` (${v.alias})`:"";
       /* Solo un cobro se anula desde acá. Una seña se devuelve desde la ficha de
@@ -348,12 +349,39 @@ $("#btnFondo").onclick=async()=>{
   toast("Fondo guardado para "+fechaElegida()); cargarDia();
 };
 
+let COBROS = new Map();
+
+/* Anular un cobro deja la venta debiendo. Lo que casi siempre se quiere es que la
+   venta no fue, así que el cartel pregunta cuál de las dos y dice la deuda que queda. */
 async function anularPagoCaja(id){
-  const motivo = await pedirMotivo("¿Anular este cobro?", { texto: "El comprobante vuelve a quedar con saldo pendiente." });
-  if(motivo === null) return;
-  const r=await authFetch("/api/pagos/"+id+"?motivo="+encodeURIComponent(motivo),{method:"DELETE"});
-  if(!r.ok){toast((await r.json().catch(()=>({}))).detail || "No se pudo");return;}
-  toast("Cobro anulado"); cargarDia();
+  const v = COBROS.get(String(id));
+  let comp = null;
+  if(v && v.comprobante_id){
+    try{ const r = await authFetch("/api/comprobantes/" + v.comprobante_id); if(r.ok) comp = await r.json(); }
+    catch(e){}
+  }
+  if(!comp){ toast("No se pudo leer el ticket de este cobro"); return; }
+  const pago = (comp.pagos || []).find(p => String(p.id) === String(id));
+  const num = "N-" + String(comp.numero).padStart(5, "0");
+  const quien = comp.cliente_nombre || "La clienta";
+  const debe = comp.saldo + (pago ? pago.saldado ?? pago.monto : v.total);
+  const elegir = [
+    { valor: "cobro", titulo: "Solo el cobro", si: "Anular el cobro",
+      texto: `La venta sigue y **${quien} queda debiendo ${money(debe)}**.` }];
+  if(v.del_servicio) elegir.unshift(
+    { valor: "ticket", titulo: "El ticket entero", si: "Anular el ticket",
+      texto: "La venta no fue. No queda deuda." });
+  const r0 = await preguntar({ titulo: `¿Qué se anula de ${num}?`,
+    texto: `Cobro de ${money(v.total)} ${v.forma_pago === "Efectivo" ? "en efectivo"
+            : v.forma_pago === "Transferencia" ? "por transferencia" : "· " + v.forma_pago} · ${quien}`,
+    si: "Anular", peligro: true, pideTexto: true, opciones: MOTIVOS_ANULAR, elegir });
+  if(r0 === null) return;
+  const url = r0.eleccion === "ticket"
+    ? "/api/comprobantes/" + comp.id : "/api/pagos/" + id;
+  const r = await authFetch(url + "?motivo=" + encodeURIComponent(r0.texto), {method:"DELETE"});
+  if(!r.ok){ toast((await r.json().catch(()=>({}))).detail || "No se pudo"); return; }
+  toast(r0.eleccion === "ticket" ? `${num} anulado` : `Cobro anulado · ${num} debe ${money(debe)}`);
+  cargarDia();
 }
 
 /* Borrar de verdad: solo la dueña, y solo algo ya anulado. El motivo vive en la
