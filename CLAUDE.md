@@ -407,6 +407,16 @@ cartel de pagar: "Desde" lo pone cada una (el día después de su último pago) 
 horario del último día se le paga hasta el anterior (`hasta` propio en su
 pago), o se la saca de ese pago, sin frenar a las otras.
 
+**Un pago con un día de más se corrige corriéndole el `hasta` para atrás**
+(`POST /api/sueldos/liquidaciones/{id}/recortar`, con motivo, solo de la dueña y
+solo sobre el ÚLTIMO pago de cada una: los de antes tienen otro pago encima). No
+se recalcula nada con los valores de hoy: se resta lo que la foto del cierre
+había contado de los días que salen (`recorte_de_pago()`), y esos días vuelven a
+pendiente. Lo que se cobró por ellos **queda de adelanto**, con la fecha y la
+forma del pago, partiendo su egreso: la plata ya salió del cajón y el arqueo de
+ese día tiene que seguir sumando lo mismo. Si la empleada la devuelve, se anula
+el adelanto como cualquier otro.
+
 **"No vine" se marca** (`horas_trabajadas.falta`): sin horas y sin trabajos,
 pero dicho, para que un día en blanco no se confunda con uno que todavía no se
 cargó. Lo marca ella o la dueña, desde el día o desde la tarjeta de Hoy, y se

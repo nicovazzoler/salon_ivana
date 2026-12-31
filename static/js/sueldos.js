@@ -428,19 +428,49 @@ async function verCobro(l){
   }
   const pagado = `${diaDe(l.pagado)} ${dm(l.pagado)}`;
   const periodo = l.desde ? `${diaCorto(l.desde).toLowerCase()} a ${diaCorto(l.hasta).toLowerCase()}` : "";
+  const det = DETALLES.get(k);
   const p = abrirPanel({
     titulo: DUENO ? `${l.empleado} · ${pagado}` : `Cobro del ${pagado.toLowerCase()}`,
     sub: periodo ? `Lo trabajado del ${periodo}` : "",
-    cuerpo: detalleCobro(DETALLES.get(k)),
-    pie: `<span class="separa"></span><button type="button" class="b-out" id="cCerrar">Cerrar</button>`,
+    cuerpo: detalleCobro(det),
+    pie: `${det.se_puede_recortar ? `<button type="button" class="b-out" id="cRecortar">Cambiar hasta</button>` : ""}
+      <span class="separa"></span><button type="button" class="b-out" id="cCerrar">Cerrar</button>`,
   });
   p.$("#cCerrar").onclick = p.cerrar;
+  if(det.se_puede_recortar) p.$("#cRecortar").onclick = async () => {
+    if(await recortarCobro(l)){ DETALLES.delete(k); p.cerrar(); }
+  };
   p.panel.querySelectorAll("button.cd-fila").forEach(b => b.onclick = () => {
     const abre = b.getAttribute("aria-expanded") !== "true";
     b.setAttribute("aria-expanded", abre);
     b.parentElement.classList.toggle("abierto", abre);
     b.nextElementSibling.hidden = !abre;
   });
+}
+
+/* Un pago que se hizo con un día de más. Los días que salen vuelven a pendiente
+   y lo que se cobró por ellos queda de adelanto: la plata ya salió. */
+async function recortarCobro(l){
+  const r = await pedir(`/api/sueldos/liquidaciones/${l.id}/recortes`);
+  const opciones = r.ok ? await r.json() : [];
+  if(!opciones.length){ toast("No hay otro día en que pueda terminar este pago"); return false; }
+  const dias = o => o.dias.length ? o.dias.map(d => diaCorto(d).toLowerCase()).join(", ") : "días en blanco";
+  const res = await preguntar({
+    titulo: `¿Hasta qué día era el pago de ${l.empleado}?`,
+    texto: `Estaba hasta el ${diaLargo(l.hasta)}.`,
+    si: "Cambiar hasta", pideTexto: true, opciones: ["Se incluyó un día de más"],
+    elegir: opciones.map(o => ({
+      valor: o.hasta, titulo: `Hasta el ${diaLargo(o.hasta)}`,
+      texto: o.de_mas
+        ? `Vuelve a pendiente: ${dias(o)}. **Cobró ${fmt(o.de_mas)} de más: queda de adelanto** y el pago pasa a ${fmt(o.total)}.`
+        : `Vuelve a pendiente: ${dias(o)}. La plata no cambia.`,
+    })),
+  });
+  if(!res || !res.eleccion) return false;
+  if(res.texto.length < 3){ toast("Hace falta decir por qué"); return false; }
+  const ok = await mandar(`/api/sueldos/liquidaciones/${l.id}/recortar`, "POST", {hasta: res.eleccion, motivo: res.texto});
+  if(ok) toast(`El pago de ${l.empleado} quedó hasta el ${diaLargo(res.eleccion)}`);
+  return ok;
 }
 
 // Un porcentaje dicho como en la pantalla de comisiones: 40, o 37,5.
@@ -493,7 +523,8 @@ function detalleCobro(liq){
       ${suma("producto") ? renglon("Productos", "", fmt(-suma("producto"))) : ""}
       <div class="r fin"><span>Cobrado${pie ? `<small>${pie}</small>` : ""}</span><span class="plata">${fmt(liq.total)}</span></div>
     </div>
-    ${liq.notas ? `<p class="cd-nota">${esc(liq.notas)}</p>` : ""}`;
+    ${liq.notas ? `<p class="cd-nota">${esc(liq.notas)}</p>` : ""}
+    ${liq.corregido_en ? `<p class="cd-nota">Era hasta el ${diaLargo(liq.hasta_original)}. Lo cambió ${esc(liq.corregido_por || "")} el ${dm(liq.corregido_en.slice(0, 10))}: ${esc(liq.corregido_motivo || "")}</p>` : ""}`;
 }
 
 /* ======================= los días ======================= */

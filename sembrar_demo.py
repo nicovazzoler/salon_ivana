@@ -485,9 +485,9 @@ def sueldos(api, rnd, empleadas, catalogo, hoy):
                          **({"trabajo_id": t["id"]} if t["id"] else {"linea_id": t["linea_id"]})})
             if dia["trabajos"]:
                 con_trabajo[dia["fecha"]] = dia
-        # El horario de la agenda, y a veces se quedó un rato más.
+        # De 10 a 18, y a veces se quedó un rato más.
         for fecha, dia in con_trabajo.items():
-            tandas = [list(t) for t in (dia["sugerido"] or [["10:00", "18:00"]])]
+            tandas = [["10:00", "18:00"]]
             tandas[-1][1] = hhmm(min(minutos_de(tandas[-1][1]) + rnd.choice([0, 0, 15, 30]), 23 * 60))
             api.put("/api/sueldos/horas",
                     {"empleado_id": emp["id"], "fecha": fecha,

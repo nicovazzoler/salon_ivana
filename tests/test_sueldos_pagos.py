@@ -309,3 +309,86 @@ def test_el_detalle_del_cobro_dice_de_que_ticket_salio_cada_trabajo(db, api):
     trabajos = api.get(f"/api/sueldos/liquidaciones/{liq.id}").json()["trabajos"]
     assert [(t["numero"], t["cliente"], t["suelto"]) for t in trabajos] == [
         (233, "Jimena Soler", False), (None, None, True)]
+
+
+# --- correr para atrás el hasta de un pago ---
+
+def recortar(api, liq, hasta, motivo="Se incluyó un día de más"):
+    return api.post(f"/api/sueldos/liquidaciones/{liq.id}/recortar", json={"hasta": hasta, "motivo": motivo})
+
+
+def test_el_dia_de_mas_vuelve_a_pendiente_y_lo_cobrado_queda_de_adelanto(db, api):
+    e, it = carla(db), servicio(db)
+    ayer, hoy = dias_abiertos()
+    for f in (ayer, hoy):
+        horas(api, e, f, "10:00", "18:00"); trabajo(api, e, it, f)
+    assert pagar(api, hoy, {"empleado_id": e.id}).status_code == 200
+    liq = db.query(models.Liquidacion).one()
+    assert liq.total == 100000
+    opciones = api.get(f"/api/sueldos/liquidaciones/{liq.id}/recortes").json()
+    assert [(o["hasta"], o["total"], o["de_mas"]) for o in opciones] == [(ayer, 50000, 50000)]
+    r = recortar(api, liq, ayer)
+    assert r.status_code == 200, r.text
+    db.refresh(liq)
+    assert (liq.hasta, liq.hasta_original, liq.total, liq.total_comisiones, liq.total_horas) == \
+           (ayer, hoy, 50000, 8000, 42000)
+    assert (liq.minutos_total, liq.minutos_comision, liq.minutos_pagados) == (480, 60, 420)
+    assert (liq.corregido_por, liq.corregido_motivo) == ("ivana", "Se incluyó un día de más")
+    # La plata ya salió: el egreso se parte y la caja de ese día suma lo mismo.
+    mov = db.query(models.MovimientoSueldo).one()
+    assert (mov.tipo, mov.monto, mov.forma_pago, mov.liquidacion_id) == ("adelanto", 50000, "Efectivo", None)
+    assert liq.egreso.monto + db.get(models.Egreso, mov.egreso_id).monto == 100000
+    assert api.delete(f"/api/egresos/{mov.egreso_id}").status_code == 409   # se anula desde Sueldos
+    # Hoy se vuelve a deber, y el adelanto lo compensa: no se cobra dos veces.
+    p = pendiente(api, e)
+    assert [d["fecha"] for d in p["dias"] if d["minutos"]] == [hoy]
+    assert (p["total_comisiones"] + p["total_horas"], p["adelantos"], p["total"]) == (50000, 50000, 0)
+
+
+def test_un_dia_de_mas_en_blanco_no_mueve_plata(db, api):
+    e, it = carla(db), servicio(db)
+    ayer, hoy = dias_abiertos()
+    horas(api, e, ayer, "10:00", "18:00"); trabajo(api, e, it, ayer)
+    assert pagar(api, hoy, {"empleado_id": e.id}).status_code == 200
+    liq = db.query(models.Liquidacion).one()
+    assert recortar(api, liq, ayer).json()["de_mas"] == 0
+    db.refresh(liq)
+    assert (liq.total, liq.egreso.monto, liq.egreso.concepto.endswith(f"a {main._dm(ayer)})")) == (50000, 50000, True)
+    assert db.query(models.MovimientoSueldo).count() == 0
+    # El día vuelve a estar para cargarle las horas.
+    assert hoy in [d["fecha"] for d in pendiente(api, e)["dias"]]
+
+
+def test_en_un_mixto_lo_de_mas_sale_primero_de_la_transferencia(db, api):
+    e, it = carla(db), servicio(db)
+    ayer, hoy = dias_abiertos()
+    for f in (ayer, hoy):
+        horas(api, e, f, "10:00", "18:00"); trabajo(api, e, it, f)
+    assert pagar(api, hoy, {"empleado_id": e.id, "forma_pago": "Mixto", "efectivo": 70000}).status_code == 200
+    liq = db.query(models.Liquidacion).one()
+    assert recortar(api, liq, ayer).status_code == 200
+    db.refresh(liq)
+    mov = db.query(models.MovimientoSueldo).one()
+    # Transferencia 30.000 entera al adelanto y 20.000 del efectivo.
+    assert (mov.forma_pago, mov.efectivo, mov.monto) == ("Mixto", 20000, 50000)
+    assert (liq.egreso.forma_pago, liq.egreso.monto, liq.egreso2_id) == ("Efectivo", 50000, None)
+    por_forma = {}
+    for x in db.query(models.Egreso).all():
+        por_forma[x.forma_pago] = por_forma.get(x.forma_pago, 0) + x.monto
+    assert por_forma == {"Efectivo": 70000, "Transferencia": 30000}
+
+
+def test_solo_el_ultimo_pago_y_solo_la_duena(db, api):
+    e, it = carla(db), servicio(db)
+    ayer, hoy = dias_abiertos()
+    for f in (ayer, hoy):
+        horas(api, e, f, "10:00", "18:00"); trabajo(api, e, it, f)
+    assert pagar(api, ayer, {"empleado_id": e.id}).status_code == 200
+    assert pagar(api, hoy, {"empleado_id": e.id}).status_code == 200
+    viejo, nuevo = db.query(models.Liquidacion).order_by(models.Liquidacion.id).all()
+    assert recortar(api, viejo, ayer).status_code == 400
+    assert recortar(api, nuevo, hoy).status_code == 400          # tiene que ir antes
+    assert recortar(api, nuevo, ayer).status_code == 400         # queda vacío
+    assert recortar(api, nuevo, hoy, motivo="").status_code == 400
+    assert como_ella(e).post(f"/api/sueldos/liquidaciones/{nuevo.id}/recortar",
+                             json={"hasta": ayer, "motivo": "porque sí"}).status_code == 403
