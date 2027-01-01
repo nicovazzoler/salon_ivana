@@ -470,6 +470,11 @@ class Liquidacion(Base):
     # comisiones + horas − descuentos.
     descuentos = Column(Integer)
     total_fijo = Column(Integer)            # lo del fijo por semana, si cobra uno
+    # Se le corrió el `hasta` para atrás después de pagarlo: el que tenía, quién y por qué.
+    hasta_original = Column(String)
+    corregido_por = Column(String)
+    corregido_motivo = Column(String)
+    corregido_en = Column(DateTime)
     # El segundo egreso de un pago mixto: uno por forma, que el arqueo suma por forma.
     egreso2_id = Column(Integer, ForeignKey("egresos.id"))
     # El egreso que sale de este cierre, anotado solo: a mano, el día que se

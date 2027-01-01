@@ -390,14 +390,17 @@ function cobrosAnuladosHTML(lista){
    que dice el suyo; entonces devuelve {eleccion, texto}. */
 function preguntar({ titulo, texto = "", si = "Aceptar", no = "Volver", peligro = false,
                      pideTexto = false, opciones = [], linea = false, valor = "", minimo = 3,
-                     elegir = [] }){
+                     elegir = [], plegado = false, soloOpciones = false }){
   return new Promise(resolver => {
     const fondo = document.createElement("div");
     fondo.className = "dlg-fondo";
-    const entrada = linea ? '<input type="text">' : '<textarea rows="2" placeholder="¿Por qué?"></textarea>';
+    // soloOpciones: el texto sale de los chips y no se escribe
+    const entrada = soloOpciones ? '<input type="hidden">'
+      : linea ? '<input type="text">' : '<textarea rows="2" placeholder="¿Por qué?"></textarea>';
     fondo.innerHTML = `<div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dlgTitulo">
       <h3 id="dlgTitulo"></h3><p class="dlg-p"></p>
-      ${elegir.length ? '<div class="dlg-elegir"></div>' : ""}
+      ${elegir.length ? `<div class="dlg-elegir${plegado ? " plegado" : ""}"></div>` : ""}
+      ${plegado ? '<p class="dlg-elegir-det" hidden></p>' : ""}
       ${pideTexto ? `<div class="dlg-cuerpo"><div class="chips"></div>${entrada}</div>` : ""}
       <div class="dlg-acciones"><button type="button" class="b-out dlg-no"></button>
         <button type="button" class="dlg-si${peligro ? " peligro" : ""}"></button></div></div>`;
@@ -410,19 +413,25 @@ function preguntar({ titulo, texto = "", si = "Aceptar", no = "Volver", peligro 
     if(no === null) bNo.remove(); else bNo.textContent = no;   // null: es un aviso, no una pregunta
     const campo = fondo.querySelector("textarea, input");
     let eleccion = null;
+    // El texto puede marcar una parte en rojo con **así**, sin abrirle la puerta al HTML
+    const escribir = (donde, texto) => {
+      donde.replaceChildren();
+      String(texto || "").split("**").forEach((t, i) => {
+        if(i % 2){ const m = document.createElement("em"); m.textContent = t; donde.appendChild(m); }
+        else donde.appendChild(document.createTextNode(t));
+      });
+    };
+    // plegado: los botones dicen solo el título y el texto del elegido va abajo
+    const det = fondo.querySelector(".dlg-elegir-det");
     elegir.forEach(o => {
       const b = document.createElement("button");
       b.type = "button";
-      b.innerHTML = `<b></b><span></span>`;
+      b.innerHTML = plegado ? `<b></b>` : `<b></b><span></span>`;
       b.querySelector("b").textContent = o.titulo;
-      // El texto puede marcar una parte en rojo con **así**, sin abrirle la puerta al HTML
-      const sp = b.querySelector("span");
-      String(o.texto || "").split("**").forEach((t, i) => {
-        if(i % 2){ const m = document.createElement("em"); m.textContent = t; sp.appendChild(m); }
-        else sp.appendChild(document.createTextNode(t));
-      });
+      if(!plegado) escribir(b.querySelector("span"), o.texto);
       b.onclick = () => {
         eleccion = o.valor;
+        if(det){ escribir(det, o.texto); det.hidden = !o.texto; }
         fondo.querySelectorAll(".dlg-elegir button").forEach(x => x.classList.toggle("on", x === b));
         bSi.textContent = o.si || si;
         habilitar();
@@ -460,7 +469,7 @@ function preguntar({ titulo, texto = "", si = "Aceptar", no = "Volver", peligro 
     addEventListener("keydown", tecla, true);
     habilitar();
     document.body.appendChild(fondo);
-    if(campo){ campo.focus(); if(linea) campo.select(); } else bSi.focus();
+    if(campo && !soloOpciones){ campo.focus(); if(linea) campo.select(); } else bSi.focus();
   });
 }
 

@@ -41,7 +41,9 @@ def migrar():
         ("pagos", [("clave", "VARCHAR")]),
         ("items", [("duracion_min", "INTEGER")]),
         ("liquidaciones", [("descuentos", "INTEGER"), ("egreso2_id", "INTEGER"),
-                           ("total_fijo", "INTEGER")]),
+                           ("total_fijo", "INTEGER"), ("hasta_original", "VARCHAR"),
+                           ("corregido_por", "VARCHAR"), ("corregido_motivo", "VARCHAR"),
+                           ("corregido_en", "TIMESTAMP")]),
         ("empleados", [("fijo_semanal", "INTEGER"), ("fijo_desde", "VARCHAR")]),
         ("horas_trabajadas", [("desde", "VARCHAR"), ("hasta", "VARCHAR"),
                               ("desde2", "VARCHAR"), ("hasta2", "VARCHAR"),
@@ -3320,6 +3322,10 @@ def detalle_liquidacion(liq_id: int, user = Depends(usuario_actual),
         "descuentos": liq.descuentos or 0, "total_fijo": liq.total_fijo or 0,
         "egreso_numero": liq.egreso.numero if liq.egreso else None,
         "forma_pago": forma_de_egresos(liq.egreso, db.get(models.Egreso, liq.egreso2_id) if liq.egreso2_id else None),
+        "hasta_original": liq.hasta_original, "corregido_por": liq.corregido_por,
+        "corregido_motivo": liq.corregido_motivo,
+        "corregido_en": hora_argentina(liq.corregido_en).isoformat() if liq.corregido_en else None,
+        "se_puede_recortar": es_dueno(user) and _es_el_ultimo_pago(db, liq),
         "movimientos": [mov_dict(m) for m in db.query(models.MovimientoSueldo)
                         .filter(models.MovimientoSueldo.liquidacion_id == liq.id)
                         .order_by(models.MovimientoSueldo.fecha)],
@@ -3331,6 +3337,137 @@ def detalle_liquidacion(liq_id: int, user = Depends(usuario_actual),
                       "numero": c.numero if c else None,
                       "cliente": c.cliente_nombre if c else None}
                      for t in trabajos for c in [comp_de.get(t.linea_id)]]}
+
+# ---------- correr para atrás el `hasta` de un pago ----------
+# Se pagó un día de más. Esos días quedan como si nunca se hubieran pagado: vuelven
+# a pendiente, y el pago y su egreso bajan lo que se había contado de ellos.
+
+def _es_el_ultimo_pago(db, liq) -> bool:
+    if liq.depilacion or not liq.hasta: return False
+    ultimo = (db.query(models.Liquidacion)
+                .filter(models.Liquidacion.empleado_id == liq.empleado_id,
+                        _no_depi(models.Liquidacion.depilacion))
+                .order_by(models.Liquidacion.hasta.desc(), models.Liquidacion.id.desc()).first())
+    return ultimo is not None and ultimo.id == liq.id
+
+def recorte_de_pago(db, liq, hasta: str) -> dict:
+    """Cuánto baja un pago si termina en `hasta`, contado con la foto del cierre.
+
+    No recalcula lo que queda: los días que se quedan se pagaron con los valores
+    de ese día y así siguen. Solo resta lo que se había contado de los que salen.
+    """
+    if not _es_el_ultimo_pago(db, liq):
+        raise HTTPException(400, "Solo se corrige el último pago de cada una: los de antes ya tienen otro pago encima")
+    try:
+        date.fromisoformat(hasta)
+    except ValueError:
+        raise HTTPException(400, "Fecha inválida")
+    if hasta >= liq.hasta: raise HTTPException(400, "El día nuevo va antes del que tenía")
+    if liq.desde and hasta < liq.desde: raise HTTPException(400, "Así el pago queda vacío")
+    filas = lambda M: (db.query(M).filter(M.liquidacion_id == liq.id, M.fecha > hasta).all())
+    horas, trabajos, movs = filas(models.HoraTrabajada), filas(models.TrabajoComision), filas(models.MovimientoSueldo)
+    # Igual que el resumen: un trabajo sin duración no se había sumado.
+    listos = [t for t in trabajos if (t.minutos or 0) > 0]
+    vh = liq.valor_hora or 0
+    minutos_pagados = plata_horas = 0
+    for h in horas:
+        if not h.minutos: continue
+        mt = sum(t.minutos for t in listos if t.fecha == h.fecha)
+        pagados = max(h.minutos - mt, 0)
+        minutos_pagados += pagados
+        plata_horas += round(pagados * vh / 60)
+    comisiones = sum(t.comision or 0 for t in listos)
+    fijo = 0
+    viernes = sum(1 for i in range((date.fromisoformat(liq.hasta) - date.fromisoformat(hasta)).days)
+                  if (date.fromisoformat(hasta) + timedelta(days=i + 1)).weekday() == 4)
+    if viernes and liq.total_fijo:
+        por_semana = liq.empleado.fijo_semanal or 0
+        if not por_semana or viernes * por_semana > liq.total_fijo:
+            raise HTTPException(400, "Ese día deja afuera un viernes del fijo por semana, y no se sabe con qué fijo se pagó")
+        fijo = viernes * por_semana
+    descuentos = sum(m.monto for m in movs)
+    baja = comisiones + plata_horas + fijo - descuentos
+    if baja < 0:
+        raise HTTPException(400, "Los adelantos o productos de esos días son más que lo trabajado: le correspondía más, no menos")
+    if liq.total - baja <= 0:
+        raise HTTPException(400, "Así el pago queda en cero")
+    return {"hasta": hasta, "total": liq.total - baja, "baja": baja,
+            "dias": sorted({x.fecha for x in [*horas, *listos] if x.fecha}),
+            "_filas": (horas, trabajos, movs, listos),
+            "_restas": {"minutos_total": sum(h.minutos or 0 for h in horas),
+                        "minutos_comision": sum(t.minutos for t in listos),
+                        "minutos_pagados": minutos_pagados, "total_comisiones": comisiones,
+                        "total_horas": plata_horas, "total_fijo": fijo, "descuentos": descuentos}}
+
+def _publico(r): return {k: v for k, v in r.items() if not k.startswith("_")}
+
+@app.get("/api/sueldos/liquidaciones/{liq_id}/recortes")
+def recortes_de_pago(liq_id: int, _ = Depends(solo_dueno), db: Session = Depends(get_db)):
+    """Los días en que podría terminar el pago, del más nuevo al más viejo, con lo que cambia."""
+    liq = db.get(models.Liquidacion, liq_id)
+    if not liq: raise HTTPException(404, "Esa liquidación no existe")
+    if not _es_el_ultimo_pago(db, liq): return []
+    salida, f = [], date.fromisoformat(liq.hasta) - timedelta(days=1)
+    tope = date.fromisoformat(liq.desde) if liq.desde else f - timedelta(days=13)
+    while f >= tope and len(salida) < 4:
+        try:
+            r = _publico(recorte_de_pago(db, liq, f.isoformat()))
+            # Un día que da la misma cuenta que el de después (la pelu cerrada) no es otra opción.
+            if not salida or r["total"] != salida[-1]["total"]: salida.append(r)
+        except HTTPException:
+            pass
+        f -= timedelta(days=1)
+    return salida
+
+class RecortarIn(BaseModel):
+    hasta: str
+    motivo: str | None = None
+
+@app.post("/api/sueldos/liquidaciones/{liq_id}/recortar")
+def recortar_pago(liq_id: int, datos: RecortarIn, user = Depends(solo_dueno), db: Session = Depends(get_db)):
+    liq = db.get(models.Liquidacion, liq_id)
+    if not liq: raise HTTPException(404, "Esa liquidación no existe")
+    texto = exigir_motivo(datos.motivo)
+    # Trabada hasta el commit, como al pagar: dos correcciones juntas restarían dos veces.
+    db.query(models.Empleado).filter(models.Empleado.id == liq.empleado_id).with_for_update().all()
+    r = recorte_de_pago(db, liq, datos.hasta)
+    horas, trabajos, movs, _ = r["_filas"]
+    for x in [*horas, *trabajos, *movs]:
+        x.liquidacion_id = None
+    for t in trabajos:
+        t.base = t.comision = None
+    for campo, resta in r["_restas"].items():
+        setattr(liq, campo, (getattr(liq, campo) or 0) - resta)
+    liq.total_fijo = liq.total_fijo or None
+    liq.total = r["total"]
+    emp = liq.empleado
+    if r["baja"]:
+        _bajar_egresos(db, liq, r["baja"])
+    liq.hasta_original = liq.hasta_original or liq.hasta
+    liq.hasta = datos.hasta
+    liq.corregido_por = user.get("usuario")
+    liq.corregido_motivo = texto
+    liq.corregido_en = fecha_hora_now_utc().replace(tzinfo=None)
+    if liq.egreso:
+        liq.egreso.concepto = f"Sueldo {emp.nombre} ({_dm(liq.desde)} a {_dm(liq.hasta)})"
+    db.commit()
+    return _publico(r)
+
+def _bajar_egresos(db, liq, monto: int):
+    """El egreso del pago baja lo que se había contado de más, en la caja de ese día."""
+    e1 = liq.egreso
+    e2 = db.get(models.Egreso, liq.egreso2_id) if liq.egreso2_id else None
+    if not e1: return
+    # En un mixto baja primero la transferencia: el efectivo es lo que se contó en mano.
+    resto = monto
+    for e in [x for x in (e2, e1) if x]:
+        toma = min(resto, e.monto)
+        e.monto -= toma
+        resto -= toma
+    if e2 and not e2.monto:
+        liq.egreso2_id = None
+        db.flush()
+        db.delete(e2)
 
 @app.get("/api/empleados")
 def listar_empleados(todos: bool = False, user = Depends(usuario_actual), db: Session = Depends(get_db)):
@@ -5939,7 +6076,9 @@ def armar_backup(db) -> dict:
              "total_comisiones": l.total_comisiones, "total_horas": l.total_horas,
              "total": l.total, "notas": l.notas, "egreso_id": l.egreso_id,
              "parcial": bool(l.parcial), "sesion_id": l.sesion_id,
-             "descuentos": l.descuentos, "egreso2_id": l.egreso2_id, "total_fijo": l.total_fijo}
+             "descuentos": l.descuentos, "egreso2_id": l.egreso2_id, "total_fijo": l.total_fijo,
+             "hasta_original": l.hasta_original, "corregido_por": l.corregido_por,
+             "corregido_motivo": l.corregido_motivo, "corregido_en": _iso_utc(l.corregido_en)}
             for l in db.query(models.Liquidacion).order_by(models.Liquidacion.id).all()
         ],
         "movimientos_sueldo": [
