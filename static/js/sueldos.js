@@ -458,16 +458,16 @@ async function recortarCobro(l){
   const res = await preguntar({
     titulo: `¿Hasta qué día era el pago de ${l.empleado}?`,
     texto: `Estaba hasta el ${diaLargo(l.hasta)}.`,
-    si: "Cambiar hasta", pideTexto: true, opciones: ["Se incluyó un día de más"],
+    si: "Cambiar hasta", pideTexto: true, soloOpciones: true, plegado: true,
+    opciones: ["Se incluyó un día de más", "Ese día va en el próximo pago", "Se eligió mal la fecha"],
     elegir: opciones.map(o => ({
-      valor: o.hasta, titulo: `Hasta el ${diaLargo(o.hasta)}`,
+      valor: o.hasta, titulo: diaCorto(o.hasta).toLowerCase(),
       texto: o.de_mas
         ? `Vuelve a pendiente: ${dias(o)}. **Cobró ${fmt(o.de_mas)} de más: queda de adelanto** y el pago pasa a ${fmt(o.total)}.`
         : `Vuelve a pendiente: ${dias(o)}. La plata no cambia.`,
     })),
   });
   if(!res || !res.eleccion) return false;
-  if(res.texto.length < 3){ toast("Hace falta decir por qué"); return false; }
   const ok = await mandar(`/api/sueldos/liquidaciones/${l.id}/recortar`, "POST", {hasta: res.eleccion, motivo: res.texto});
   if(ok) toast(`El pago de ${l.empleado} quedó hasta el ${diaLargo(res.eleccion)}`);
   return ok;
