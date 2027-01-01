@@ -3409,11 +3409,9 @@ def recortes_de_pago(liq_id: int, _ = Depends(solo_dueno), db: Session = Depends
     if not _es_el_ultimo_pago(db, liq): return []
     salida, f = [], date.fromisoformat(liq.hasta) - timedelta(days=1)
     tope = date.fromisoformat(liq.desde) if liq.desde else f - timedelta(days=13)
-    while f >= tope and len(salida) < 4:
+    while f >= tope and len(salida) < 14:
         try:
-            r = _publico(recorte_de_pago(db, liq, f.isoformat()))
-            # Un día que da la misma cuenta que el de después (la pelu cerrada) no es otra opción.
-            if not salida or r["total"] != salida[-1]["total"]: salida.append(r)
+            salida.append(_publico(recorte_de_pago(db, liq, f.isoformat())))
         except HTTPException:
             pass
         f -= timedelta(days=1)
