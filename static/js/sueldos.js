@@ -448,8 +448,8 @@ async function verCobro(l){
   });
 }
 
-/* Un pago que se hizo con un día de más. Los días que salen vuelven a pendiente
-   y lo que se cobró por ellos queda de adelanto: la plata ya salió. */
+/* Un pago que se hizo con un día de más: esos días quedan como si nunca se
+   hubieran pagado, y el pago y su egreso bajan. */
 async function recortarCobro(l){
   const r = await pedir(`/api/sueldos/liquidaciones/${l.id}/recortes`);
   const opciones = r.ok ? await r.json() : [];
@@ -462,8 +462,8 @@ async function recortarCobro(l){
     opciones: ["Se incluyó un día de más", "Ese día va en el próximo pago", "Se eligió mal la fecha"],
     elegir: opciones.map(o => ({
       valor: o.hasta, titulo: diaCorto(o.hasta).toLowerCase(),
-      texto: o.de_mas
-        ? `Vuelve a pendiente: ${dias(o)}. **Cobró ${fmt(o.de_mas)} de más: queda de adelanto** y el pago pasa a ${fmt(o.total)}.`
+      texto: o.baja
+        ? `Vuelve a pendiente: ${dias(o)}. **El pago baja ${fmt(o.baja)}**, a ${fmt(o.total)}, y su egreso también.`
         : `Vuelve a pendiente: ${dias(o)}. La plata no cambia.`,
     })),
   });

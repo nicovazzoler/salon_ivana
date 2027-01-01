@@ -317,7 +317,7 @@ def recortar(api, liq, hasta, motivo="Se incluyó un día de más"):
     return api.post(f"/api/sueldos/liquidaciones/{liq.id}/recortar", json={"hasta": hasta, "motivo": motivo})
 
 
-def test_el_dia_de_mas_vuelve_a_pendiente_y_lo_cobrado_queda_de_adelanto(db, api):
+def test_el_dia_de_mas_queda_como_si_nunca_se_hubiera_pagado(db, api):
     e, it = carla(db), servicio(db)
     ayer, hoy = dias_abiertos()
     for f in (ayer, hoy):
@@ -326,7 +326,7 @@ def test_el_dia_de_mas_vuelve_a_pendiente_y_lo_cobrado_queda_de_adelanto(db, api
     liq = db.query(models.Liquidacion).one()
     assert liq.total == 100000
     opciones = api.get(f"/api/sueldos/liquidaciones/{liq.id}/recortes").json()
-    assert [(o["hasta"], o["total"], o["de_mas"]) for o in opciones] == [(ayer, 50000, 50000)]
+    assert [(o["hasta"], o["total"], o["baja"]) for o in opciones] == [(ayer, 50000, 50000)]
     r = recortar(api, liq, ayer)
     assert r.status_code == 200, r.text
     db.refresh(liq)
@@ -334,15 +334,13 @@ def test_el_dia_de_mas_vuelve_a_pendiente_y_lo_cobrado_queda_de_adelanto(db, api
            (ayer, hoy, 50000, 8000, 42000)
     assert (liq.minutos_total, liq.minutos_comision, liq.minutos_pagados) == (480, 60, 420)
     assert (liq.corregido_por, liq.corregido_motivo) == ("ivana", "Se incluyó un día de más")
-    # La plata ya salió: el egreso se parte y la caja de ese día suma lo mismo.
-    mov = db.query(models.MovimientoSueldo).one()
-    assert (mov.tipo, mov.monto, mov.forma_pago, mov.liquidacion_id) == ("adelanto", 50000, "Efectivo", None)
-    assert liq.egreso.monto + db.get(models.Egreso, mov.egreso_id).monto == 100000
-    assert api.delete(f"/api/egresos/{mov.egreso_id}").status_code == 409   # se anula desde Sueldos
-    # Hoy se vuelve a deber, y el adelanto lo compensa: no se cobra dos veces.
+    # El egreso baja con el pago, y no aparece ningún adelanto.
+    assert [x.monto for x in db.query(models.Egreso).all()] == [50000]
+    assert db.query(models.MovimientoSueldo).count() == 0
+    # Hoy se debe entero, como si nunca se hubiera pagado.
     p = pendiente(api, e)
     assert [d["fecha"] for d in p["dias"] if d["minutos"]] == [hoy]
-    assert (p["total_comisiones"] + p["total_horas"], p["adelantos"], p["total"]) == (50000, 50000, 0)
+    assert (p["adelantos"], p["total"]) == (0, 50000)
 
 
 def test_un_dia_de_mas_en_blanco_no_mueve_plata(db, api):
@@ -351,7 +349,7 @@ def test_un_dia_de_mas_en_blanco_no_mueve_plata(db, api):
     horas(api, e, ayer, "10:00", "18:00"); trabajo(api, e, it, ayer)
     assert pagar(api, hoy, {"empleado_id": e.id}).status_code == 200
     liq = db.query(models.Liquidacion).one()
-    assert recortar(api, liq, ayer).json()["de_mas"] == 0
+    assert recortar(api, liq, ayer).json()["baja"] == 0
     db.refresh(liq)
     assert (liq.total, liq.egreso.monto, liq.egreso.concepto.endswith(f"a {main._dm(ayer)})")) == (50000, 50000, True)
     assert db.query(models.MovimientoSueldo).count() == 0
@@ -359,7 +357,7 @@ def test_un_dia_de_mas_en_blanco_no_mueve_plata(db, api):
     assert hoy in [d["fecha"] for d in pendiente(api, e)["dias"]]
 
 
-def test_en_un_mixto_lo_de_mas_sale_primero_de_la_transferencia(db, api):
+def test_en_un_mixto_baja_primero_la_transferencia(db, api):
     e, it = carla(db), servicio(db)
     ayer, hoy = dias_abiertos()
     for f in (ayer, hoy):
@@ -368,14 +366,9 @@ def test_en_un_mixto_lo_de_mas_sale_primero_de_la_transferencia(db, api):
     liq = db.query(models.Liquidacion).one()
     assert recortar(api, liq, ayer).status_code == 200
     db.refresh(liq)
-    mov = db.query(models.MovimientoSueldo).one()
-    # Transferencia 30.000 entera al adelanto y 20.000 del efectivo.
-    assert (mov.forma_pago, mov.efectivo, mov.monto) == ("Mixto", 20000, 50000)
+    # Baja 50.000: la transferencia de 30.000 desaparece y el efectivo queda en 50.000.
     assert (liq.egreso.forma_pago, liq.egreso.monto, liq.egreso2_id) == ("Efectivo", 50000, None)
-    por_forma = {}
-    for x in db.query(models.Egreso).all():
-        por_forma[x.forma_pago] = por_forma.get(x.forma_pago, 0) + x.monto
-    assert por_forma == {"Efectivo": 70000, "Transferencia": 30000}
+    assert [(x.forma_pago, x.monto) for x in db.query(models.Egreso).all()] == [("Efectivo", 50000)]
 
 
 def test_solo_el_ultimo_pago_y_solo_la_duena(db, api):

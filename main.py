@@ -3339,9 +3339,8 @@ def detalle_liquidacion(liq_id: int, user = Depends(usuario_actual),
                      for t in trabajos for c in [comp_de.get(t.linea_id)]]}
 
 # ---------- correr para atrás el `hasta` de un pago ----------
-# Se pagó un día de más. Esos días vuelven a pendiente y lo que se cobró por
-# ellos queda como adelanto: la plata ya salió del cajón, y el arqueo de ese día
-# no se toca.
+# Se pagó un día de más. Esos días quedan como si nunca se hubieran pagado: vuelven
+# a pendiente, y el pago y su egreso bajan lo que se había contado de ellos.
 
 def _es_el_ultimo_pago(db, liq) -> bool:
     if liq.depilacion or not liq.hasta: return False
@@ -3387,12 +3386,12 @@ def recorte_de_pago(db, liq, hasta: str) -> dict:
             raise HTTPException(400, "Ese día deja afuera un viernes del fijo por semana, y no se sabe con qué fijo se pagó")
         fijo = viernes * por_semana
     descuentos = sum(m.monto for m in movs)
-    de_mas = comisiones + plata_horas + fijo - descuentos
-    if de_mas < 0:
+    baja = comisiones + plata_horas + fijo - descuentos
+    if baja < 0:
         raise HTTPException(400, "Los adelantos o productos de esos días son más que lo trabajado: le correspondía más, no menos")
-    if liq.total - de_mas <= 0:
+    if liq.total - baja <= 0:
         raise HTTPException(400, "Así el pago queda en cero")
-    return {"hasta": hasta, "total": liq.total - de_mas, "de_mas": de_mas,
+    return {"hasta": hasta, "total": liq.total - baja, "baja": baja,
             "dias": sorted({x.fecha for x in [*horas, *listos] if x.fecha}),
             "_filas": (horas, trabajos, movs, listos),
             "_restas": {"minutos_total": sum(h.minutos or 0 for h in horas),
@@ -3442,8 +3441,8 @@ def recortar_pago(liq_id: int, datos: RecortarIn, user = Depends(solo_dueno), db
     liq.total_fijo = liq.total_fijo or None
     liq.total = r["total"]
     emp = liq.empleado
-    if r["de_mas"]:
-        _de_mas_como_adelanto(db, liq, emp, r["de_mas"], user)
+    if r["baja"]:
+        _bajar_egresos(db, liq, r["baja"])
     liq.hasta_original = liq.hasta_original or liq.hasta
     liq.hasta = datos.hasta
     liq.corregido_por = user.get("usuario")
@@ -3454,39 +3453,21 @@ def recortar_pago(liq_id: int, datos: RecortarIn, user = Depends(solo_dueno), db
     db.commit()
     return _publico(r)
 
-def _de_mas_como_adelanto(db, liq, emp, monto: int, user):
-    """Parte los egresos del pago: lo cobrado de más pasa a un adelanto, con la
-    misma fecha y forma. El cajón de ese día sigue sumando lo mismo."""
+def _bajar_egresos(db, liq, monto: int):
+    """El egreso del pago baja lo que se había contado de más, en la caja de ese día."""
     e1 = liq.egreso
-    if not e1: raise HTTPException(400, "Ese pago no tiene egreso en la caja: no hay de dónde sacar el adelanto")
     e2 = db.get(models.Egreso, liq.egreso2_id) if liq.egreso2_id else None
-    partes, resto = [], monto
-    # En un mixto sale primero de la transferencia: el efectivo es lo que se contó en mano.
+    if not e1: return
+    # En un mixto baja primero la transferencia: el efectivo es lo que se contó en mano.
+    resto = monto
     for e in [x for x in (e2, e1) if x]:
         toma = min(resto, e.monto)
-        if not toma: break
-        if toma == e.monto:
-            liq.egreso2_id = None
-            e.concepto = f"Adelanto {emp.nombre}"
-            nuevo = e
-        else:
-            e.monto -= toma
-            nuevo = models.Egreso(numero=siguiente_numero_egreso(db), fecha=e.fecha, tipo=e.tipo,
-                                  concepto=f"Adelanto {emp.nombre}", monto=toma,
-                                  forma_pago=e.forma_pago, privado=e.privado)
-            db.add(nuevo); db.flush()
-        nuevo.notas = f"Cobrado de más en el sueldo: era hasta el {_dm(liq.hasta)}"
-        partes.append(nuevo)
+        e.monto -= toma
         resto -= toma
-    partes.sort(key=lambda e: e.forma_pago != "Efectivo")
-    efectivo = sum(e.monto for e in partes if e.forma_pago == "Efectivo")
-    mixto = len(partes) == 2
-    db.add(models.MovimientoSueldo(
-        empleado_id=emp.id, tipo="adelanto", fecha=hora_argentina(e1.fecha).date().isoformat(),
-        monto=monto, forma_pago="Mixto" if mixto else partes[0].forma_pago,
-        efectivo=efectivo if mixto else None,
-        egreso_id=partes[0].id, egreso2_id=partes[1].id if mixto else None,
-        usuario=user.get("usuario")))
+    if e2 and not e2.monto:
+        liq.egreso2_id = None
+        db.flush()
+        db.delete(e2)
 
 @app.get("/api/empleados")
 def listar_empleados(todos: bool = False, user = Depends(usuario_actual), db: Session = Depends(get_db)):
